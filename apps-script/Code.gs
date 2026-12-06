@@ -46,7 +46,7 @@ function setup() {
   const defs = [
     ["Registrations", REG_HEADERS],
     ["Settings", ["key", "value"]],
-    ["Admins", ["username", "passwordHash", "token"]],
+    ["Admins", ["username", "password", "token"]],
     ["Notices", NOTICE_HEADERS],
     ["Contacts", CONTACT_HEADERS],
     ["Questions", QUESTION_HEADERS],
@@ -56,6 +56,8 @@ function setup() {
   defs.forEach(function (d) {
     let sh = ss.getSheetByName(d[0]);
     if (!sh) sh = ss.insertSheet(d[0]);
+    // আগের ভার্সনে অ্যাডমিন শিটের ২য় কলামের নাম ছিল passwordHash — এখন সরাসরি পাসওয়ার্ড (প্লেইন টেক্সট)
+    if (d[0] === "Admins" && sh.getLastRow() > 0 && String(sh.getRange(1, 2).getValue()) === "passwordHash") sh.getRange(1, 2).setValue("password");
     ensureHeaders_(sh, d[1]);
   });
   // ডিফল্ট শিট (Sheet1) থাকলে মুছে ফেলা
@@ -66,6 +68,8 @@ function setup() {
   forceTextColumn_(getSheet_("Registrations"), REG_HEADERS.indexOf("phone") + 1);
   forceTextColumn_(getSheet_("Registrations"), REG_HEADERS.indexOf("bkashSender") + 1);
   forceTextColumn_(getSheet_("Registrations"), REG_HEADERS.indexOf("transactionId") + 1);
+  forceTextColumn_(getSheet_("Registrations"), REG_HEADERS.indexOf("password") + 1); // পাসওয়ার্ড যেন সংখ্যা/ফর্মুলা হয়ে না যায় (যেমন ০১২৩)
+  forceTextColumn_(getSheet_("Admins"), 2);
   forceTextColumn_(getSheet_("Quizzes"), QUIZ_HEADERS.indexOf("startAt") + 1);
   forceTextColumn_(getSheet_("Attempts"), ATTEMPT_HEADERS.indexOf("phone") + 1);
 
@@ -78,7 +82,7 @@ function setup() {
 
   // ডিফল্ট অ্যাডমিন
   const ad = getSheet_("Admins");
-  if (ad.getLastRow() < 2) ad.appendRow([DEFAULT_ADMIN_USERNAME, hashPw_(DEFAULT_ADMIN_PASSWORD), ""]);
+  if (ad.getLastRow() < 2) ad.appendRow([DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD, ""]);
 
   installTriggers_();
   Logger.log("সেটআপ সম্পন্ন! এখন Deploy → New deployment (বা Manage deployments → New version) করুন।");
@@ -180,9 +184,22 @@ function toIso_(v) {
   return String(v || "");
 }
 function uuid_() { return Utilities.getUuid(); }
-function hashPw_(pw) {
+/** পুরনো ভার্সনে পাসওয়ার্ড হ্যাশ করে রাখা হতো। এখন সরাসরি টেক্সট। শুধু আগে থেকে থাকা হ্যাশ-করা পাসওয়ার্ডের
+ *  ব্যবহারকারীরা যেন লগইন করতে পারে সেজন্য এই ফাংশনটা রাখা — ওরা একবার লগইন করলেই পাসওয়ার্ড প্লেইন টেক্সটে বদলে যায়। */
+function legacyHashPw_(pw) {
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, "bq26|" + String(pw) + "|agrodut", Utilities.Charset.UTF_8);
   return bytes.map(function (b) { return ("0" + (b & 0xff).toString(16)).slice(-2); }).join("");
+}
+/** সংরক্ষিত পাসওয়ার্ডের সাথে মেলানো: সরাসরি মিল (নতুন), অথবা পুরনো হ্যাশের মিল */
+function pwMatches_(stored, input) {
+  const st = String(stored === undefined || stored === null ? "" : stored);
+  const pw = String(input === undefined || input === null ? "" : input);
+  if (!st || !pw) return false;
+  return st === pw || st === legacyHashPw_(pw);
+}
+/** পাসওয়ার্ড ঘরে টেক্সট হিসেবে লেখা — শিট যেন "0123"-কে ১২৩ বা "1e3"-কে সংখ্যা বানিয়ে না ফেলে */
+function setPlainText_(range, value) {
+  range.setNumberFormat("@").setValue(String(value));
 }
 function shuffle_(arr) {
   const a = arr.slice();
@@ -284,9 +301,9 @@ function checkAdmin_(token) {
 function adminLogin_(username, password) {
   const sh = getSheet_("Admins");
   const rows = sh.getDataRange().getValues();
-  const h = hashPw_(password);
   for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][0]) === String(username) && String(rows[i][1]) === h) {
+    if (String(rows[i][0]) === String(username) && pwMatches_(rows[i][1], password)) {
+      if (String(rows[i][1]) !== String(password)) setPlainText_(sh.getRange(i + 1, 2), password); // পুরনো হ্যাশ → প্লেইন টেক্সটে রূপান্তর
       const old = String(rows[i][2] || "");
       if (old) cacheDrop_(["adm_" + old]);
       const token = uuid_();
@@ -301,8 +318,8 @@ function adminChangePassword_(token, oldPw, newPw) {
   const sh = getSheet_("Admins");
   const row = findRow_(sh, token, 3);
   if (row < 0) return "অনুমতি নেই";
-  if (String(sh.getRange(row, 2).getValue()) !== hashPw_(oldPw)) return "বর্তমান পাসওয়ার্ড ভুল।";
-  sh.getRange(row, 2).setValue(hashPw_(newPw));
+  if (!pwMatches_(sh.getRange(row, 2).getValue(), oldPw)) return "বর্তমান পাসওয়ার্ড ভুল।";
+  setPlainText_(sh.getRange(row, 2), newPw);
   return "";
 }
 
@@ -320,7 +337,8 @@ function addAdmin_(username, password) {
   const sh = getSheet_("Admins");
   const exists = sheetObjects_(sh).some(function (a) { return String(a.username).toLowerCase() === username.toLowerCase(); });
   if (exists) return "এই ইউজারনেম আগে থেকেই আছে";
-  sh.appendRow([username, hashPw_(password), ""]);
+  sh.appendRow([username, String(password), ""]);
+  setPlainText_(sh.getRange(sh.getLastRow(), 2), password);
   return "";
 }
 
@@ -355,18 +373,27 @@ function registerStudent_(d) {
   const phone = normPhone_(d.phone);
   const email = String(d.email || "").trim().toLowerCase();
   if (!d.name || !d.className || !d.institution || !phone || !email || !d.password) return "প্রয়োজনীয় তথ্য অনুপস্থিত";
-  const all = sheetObjects_(sh);
-  for (let i = 0; i < all.length; i++) {
-    if (normPhone_(all[i].phone) === phone || String(all[i].email).trim().toLowerCase() === email) {
-      return "এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে নিবন্ধন করা আছে। একই তথ্য দিয়ে দ্বিতীয়বার নিবন্ধন করা যাবে না।";
-    }
-  }
   const obj = {
     id: uuid_(), name: String(d.name).trim(), className: d.className, institution: String(d.institution).trim(), division: d.division || "",
-    phone: phone, email: email, password: hashPw_(d.password), bkashSender: normPhone_(d.bkashSender),
+    phone: phone, email: email, password: String(d.password), bkashSender: normPhone_(d.bkashSender),
     transactionId: String(d.transactionId || "").trim(), status: "pending", note: "", createdAt: new Date().toISOString(), studentToken: "",
   };
-  appendByHeaders_(sh, obj);
+  // লক: একসাথে দুজন এলে যেন ডুপ্লিকেট-চেক ফাঁকি না দেয় এবং পাসওয়ার্ড ঠিক সারিতে বসে
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const all = sheetObjects_(sh);
+    for (let i = 0; i < all.length; i++) {
+      if (normPhone_(all[i].phone) === phone || String(all[i].email).trim().toLowerCase() === email) {
+        return "এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে নিবন্ধন করা আছে। একই তথ্য দিয়ে দ্বিতীয়বার নিবন্ধন করা যাবে না।";
+      }
+    }
+    appendByHeaders_(sh, obj);
+    // পাসওয়ার্ড ঘর টেক্সট ফরম্যাটে (০ দিয়ে শুরু বা শুধু সংখ্যার পাসওয়ার্ড যেন বদলে না যায়)
+    setPlainText_(sh.getRange(sh.getLastRow(), headers_(sh).indexOf("password") + 1), d.password);
+  } finally {
+    lock.releaseLock();
+  }
   notifyRegistered_(obj);
   return "";
 }
@@ -388,7 +415,9 @@ function studentLogin_(email, password) {
   const row = findRow_(sh, String(email || "").trim(), hs.indexOf("email") + 1);
   if (row < 0) return null;
   const o = rowToObj_(hs, sh.getRange(row, 1, 1, hs.length).getValues()[0]);
-  if (String(o.password) !== hashPw_(password)) return null;
+  if (!pwMatches_(o.password, password)) return null;
+  // পুরনো হ্যাশ-করা পাসওয়ার্ড থাকলে এখন প্লেইন টেক্সটে বদলে দেওয়া
+  if (String(o.password) !== String(password)) setPlainText_(sh.getRange(row, hs.indexOf("password") + 1), password);
   const old = String(o.studentToken || "");
   if (old) cacheDrop_(["st_" + old]);
   const token = uuid_();
