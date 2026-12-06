@@ -3,18 +3,6 @@
 
 const API_URL = import.meta.env.VITE_API_URL || "";
 
-async function parseJson(res) {
-  const text = await res.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    // Apps Script ডিপ্লয়/অনুমতির সমস্যা হলে JSON-এর বদলে HTML পেইজ আসে
-    throw new Error("সার্ভার থেকে সঠিক উত্তর আসেনি (Apps Script ডিপ্লয়মেন্ট/অনুমতি দেখুন)।");
-  }
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 async function callApi(action, payload = {}, { method = "POST" } = {}) {
   if (!API_URL) {
     throw new Error("API URL সেট করা নেই। VITE_API_URL বসান (README_BN.md দেখুন)।");
@@ -22,18 +10,8 @@ async function callApi(action, payload = {}, { method = "POST" } = {}) {
 
   if (method === "GET") {
     const params = new URLSearchParams({ action, ...payload });
-    // GET নিরাপদ, তাই অস্থায়ী নেটওয়ার্ক/কোল্ড-স্টার্ট সমস্যায় আরও ১ বার চেষ্টা করা হয়
-    let lastErr;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetch(`${API_URL}?${params.toString()}`);
-        return await parseJson(res);
-      } catch (err) {
-        lastErr = err;
-        await sleep(800);
-      }
-    }
-    throw lastErr;
+    const res = await fetch(`${API_URL}?${params.toString()}`);
+    return res.json();
   }
 
   // Apps Script doPost simple-CORS ট্রিক: text/plain দিয়ে পাঠাতে হয়,
@@ -43,7 +21,7 @@ async function callApi(action, payload = {}, { method = "POST" } = {}) {
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({ action, ...payload }),
   });
-  return parseJson(res);
+  return res.json();
 }
 
 export const api = {
