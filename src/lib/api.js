@@ -43,6 +43,9 @@ export const api = {
   adminLogin: (username, password) => callApi("adminLogin", { username, password }),
   adminChangePassword: (token, oldPassword, newPassword) =>
     callApi("adminChangePassword", { token, oldPassword, newPassword }),
+  adminListAdmins: (token) => callApi("adminListAdmins", { token }),
+  adminAddAdmin: (token, username, password) => callApi("adminAddAdmin", { token, username, password }),
+  adminDeleteAdmin: (token, username) => callApi("adminDeleteAdmin", { token, username }),
   adminOverview: (token) => callApi("adminOverview", { token }),
   adminListRegistrations: (token) => callApi("adminListRegistrations", { token }),
   adminUpdateRegistrationStatus: (token, id, status, note) =>

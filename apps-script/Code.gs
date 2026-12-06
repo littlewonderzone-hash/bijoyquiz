@@ -306,6 +306,38 @@ function adminChangePassword_(token, oldPw, newPw) {
   return "";
 }
 
+
+/* ---- একাধিক অ্যাডমিন ---- */
+function listAdmins_(token) {
+  const mine = findRow_(getSheet_("Admins"), token, 3);
+  return sheetObjects_(getSheet_("Admins")).map(function (a) { return { username: String(a.username), me: a._row === mine }; });
+}
+
+function addAdmin_(username, password) {
+  username = String(username || "").trim();
+  if (username.length < 3) return "ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে";
+  if (String(password || "").length < 6) return "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে";
+  const sh = getSheet_("Admins");
+  const exists = sheetObjects_(sh).some(function (a) { return String(a.username).toLowerCase() === username.toLowerCase(); });
+  if (exists) return "এই ইউজারনেম আগে থেকেই আছে";
+  sh.appendRow([username, hashPw_(password), ""]);
+  return "";
+}
+
+function deleteAdmin_(token, username) {
+  const sh = getSheet_("Admins");
+  const list = sheetObjects_(sh);
+  if (list.length <= 1) return "শেষ অ্যাডমিনকে মোছা যাবে না";
+  const mine = findRow_(sh, token, 3);
+  const target = list.filter(function (a) { return String(a.username) === String(username); })[0];
+  if (!target) return "অ্যাডমিন পাওয়া যায়নি";
+  if (target._row === mine) return "নিজের অ্যাকাউন্ট নিজে মোছা যাবে না";
+  const old = String(target.token || "");
+  if (old) cacheDrop_(["adm_" + old]);
+  sh.deleteRow(target._row);
+  return "";
+}
+
 /* =====================================================================
  * রেজিস্ট্রেশন ও শিক্ষার্থী অথ
  * ===================================================================== */
@@ -1190,6 +1222,9 @@ function doPost(e) {
         const err = adminChangePassword_(b.token, b.oldPassword, b.newPassword);
         return err ? fail_(err) : ok_({});
       }
+      case "adminListAdmins": return ok_(listAdmins_(b.token));
+      case "adminAddAdmin": { const e = addAdmin_(b.username, b.password); return e ? fail_(e) : ok_({}); }
+      case "adminDeleteAdmin": { const e = deleteAdmin_(b.token, b.username); return e ? fail_(e) : ok_({}); }
       case "adminOverview": return ok_(overview_());
 
       case "adminListRegistrations": {

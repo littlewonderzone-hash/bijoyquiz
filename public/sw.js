@@ -1,6 +1,6 @@
 /* বিজয় কুইজ-২০২৬ — ছোট্ট সার্ভিস ওয়ার্কার: অ্যাপ হিসেবে ইনস্টল করা যায়। নেটওয়ার্ক-ফার্স্ট, তাই নতুন ভার্সন
  * সবসময় আগে আসে; Apps Script API (script.google.com) কখনো ক্যাশ হয় না, প্রশ্নও ক্যাশ হয় না। */
-const CACHE = "bq-v1";
+const CACHE = "bq-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
@@ -22,6 +22,11 @@ self.addEventListener("fetch", (e) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((hit) => hit || (req.mode === "navigate" ? caches.match("/") : undefined)))
+      .catch(() =>
+        caches
+          .match(req)
+          .then((hit) => hit || (req.mode === "navigate" ? caches.match("/") : null))
+          .then((hit) => hit || Response.error())
+      )
   );
 });

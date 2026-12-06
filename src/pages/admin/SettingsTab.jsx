@@ -14,14 +14,19 @@ export default function SettingsTab({ call }) {
   const [pw, setPw] = useState({ old: "", next: "" });
   const [pwMsg, setPwMsg] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [admins, setAdmins] = useState([]);
+  const [na, setNa] = useState({ username: "", password: "" });
+  const [adMsg, setAdMsg] = useState(null);
 
   const load = useCallback(async () => {
-    const [a, b, c, d] = await Promise.all([
+    const [a, b, c, d, e] = await Promise.all([
       call((t) => api.getSettings().then((r) => r)),
       call((t) => api.adminListNotices(t)),
       call((t) => api.adminListContacts(t)),
       call((t) => api.adminOverview(t)),
+      call((t) => api.adminListAdmins(t)),
     ]);
+    if (e.ok) setAdmins(e.data);
     if (a.ok) setS({ regFee: a.data.regFee, bkashNumber: a.data.bkashNumber, siteUrl: a.data.siteUrl || "", maintenanceMode: !!a.data.maintenanceMode, syncSeconds: a.data.syncSeconds || 5 });
     if (b.ok) setNotices(b.data);
     if (c.ok) setContacts(c.data);
@@ -47,6 +52,23 @@ export default function SettingsTab({ call }) {
       setNewNotice("");
       load();
     }
+  }
+
+  async function addAdmin() {
+    setAdMsg(null);
+    const res = await call((t) => api.adminAddAdmin(t, na.username, na.password));
+    if (res.ok) {
+      setNa({ username: "", password: "" });
+      setAdMsg({ type: "ok", text: "নতুন অ্যাডমিন যোগ হয়েছে।" });
+      load();
+    } else setAdMsg({ type: "err", text: res.message });
+  }
+
+  async function removeAdmin(username) {
+    setAdMsg(null);
+    const res = await call((t) => api.adminDeleteAdmin(t, username));
+    if (res.ok) load();
+    else setAdMsg({ type: "err", text: res.message });
   }
 
   async function changePw() {
@@ -150,6 +172,26 @@ export default function SettingsTab({ call }) {
             ))}
             {contacts.length === 0 && <li className="text-sm text-[var(--color-text)]/55">কোনো মেসেজ নেই।</li>}
           </ul>
+        </section>
+
+        <section className="rounded-2xl border-2 border-[var(--color-ink)]/25 bg-white p-4">
+          <h3 className="bq-serif text-lg font-black text-[var(--color-ink)]">অ্যাডমিন ব্যবস্থাপনা</h3>
+          <ul className="mt-2 space-y-1.5">
+            {admins.map((a) => (
+              <li key={a.username} className="flex items-center justify-between rounded-lg bg-[var(--color-paper)] px-3 py-2 text-sm">
+                <span className="font-semibold">{a.username} {a.me && <Badge tone="green">আপনি</Badge>}</span>
+                {!a.me && (
+                  <button className="text-xs font-bold text-[var(--color-redpen)]" onClick={() => removeAdmin(a.username)}>মুছুন</button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <input className="input" placeholder="নতুন ইউজারনেম" value={na.username} onChange={(e) => setNa({ ...na, username: e.target.value })} />
+            <input className="input" type="password" placeholder="পাসওয়ার্ড (৬+ অক্ষর)" value={na.password} onChange={(e) => setNa({ ...na, password: e.target.value })} />
+          </div>
+          <div className="mt-2"><Msg msg={adMsg} /></div>
+          <Btn tone="ink" className="mt-2" onClick={addAdmin}>+ অ্যাডমিন যোগ করুন</Btn>
         </section>
 
         <section className="rounded-2xl border-2 border-[var(--color-ink)]/25 bg-white p-4">
