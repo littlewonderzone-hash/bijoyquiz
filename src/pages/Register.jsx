@@ -17,6 +17,7 @@ const empty = {
   phone: "",
   email: "",
   password: "",
+  password2: "",
   bkashSender: "",
   transactionId: "",
 };
@@ -36,7 +37,8 @@ export default function Register() {
   }, []);
 
   const fee = settings?.regFee || 16;
-  const bkashNumber = settings?.bkashNumber || "01872821870";
+  const rawBkash = String(settings?.bkashNumber || "01872821870").replace(/[^0-9]/g, "");
+  const bkashNumber = /^1[0-9]{9}$/.test(rawBkash) ? "0" + rawBkash : rawBkash; // শুরুর ০ হারালে ফিরিয়ে দেয়
 
   function copyBkashNumber() {
     navigator.clipboard
@@ -55,7 +57,7 @@ export default function Register() {
   };
 
   function validateStep1() {
-    if (!form.name || !form.className || !form.institution || !form.division || !form.phone || !form.email || !form.password) {
+    if (!form.name || !form.className || !form.institution || !form.division || !form.phone || !form.email || !form.password || !form.password2) {
       return "সব ঘর পূরণ করুন।";
     }
     if (!/^01[0-9]{9}$/.test(form.phone)) {
@@ -63,6 +65,9 @@ export default function Register() {
     }
     if (form.password.length < 4) {
       return "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।";
+    }
+    if (form.password !== form.password2) {
+      return "দুই ঘরের পাসওয়ার্ড মেলেনি — আবার দেখে লিখুন।";
     }
     return "";
   }
@@ -86,7 +91,8 @@ export default function Register() {
     setError("");
     setSubmitting(true);
     try {
-      const res = await api.register(form);
+      const { password2, ...payload } = form; // eslint-disable-line no-unused-vars
+      const res = await api.register(payload);
       if (res.ok) {
         setDone(true);
       } else {
@@ -172,7 +178,19 @@ export default function Register() {
             <input className="input" required type="email" value={form.email} onChange={set("email")} placeholder="you@example.com" />
           </Field>
           <Field label="পাসওয়ার্ড (পরবর্তীতে লগইনের জন্য)">
-            <input className="input" required type="password" value={form.password} onChange={set("password")} />
+            <input className="input" required type="password" value={form.password} onChange={set("password")} autoComplete="new-password" />
+          </Field>
+          <Field label="পাসওয়ার্ড আবার লিখুন (নিশ্চিত করতে)">
+            <input
+              className={`input ${form.password2 && form.password !== form.password2 ? "!border-[var(--color-redpen)]" : ""}`}
+              required
+              type="password"
+              value={form.password2}
+              onChange={set("password2")}
+              autoComplete="new-password"
+            />
+            {form.password2 && form.password !== form.password2 && <span className="mt-1 block text-xs font-semibold text-[var(--color-redpen)]">পাসওয়ার্ড মিলছে না</span>}
+            {form.password2 && form.password === form.password2 && <span className="mt-1 block text-xs font-semibold text-[var(--color-greenpen)]">✓ মিলেছে</span>}
           </Field>
 
           <button type="submit" className="w-full rounded-xl bg-[var(--color-ink)] px-6 py-3 font-display text-base font-bold text-white transition hover:brightness-110">

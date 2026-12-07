@@ -20,7 +20,7 @@ const IMAGE_FOLDER = "Bijoy Quiz Question Images";
 const NEGATIVE_FRACTION = 0.25; // নেগেটিভ মার্কিং = প্রশ্নের নম্বরের ২৫%
 const SUBMIT_GRACE_MS = 6000; // সময় শেষের পর এতটুকু দেরিতে আসা জমা গ্রহণযোগ্য (নেটওয়ার্ক দেরি)
 
-const REG_HEADERS = ["id", "name", "className", "institution", "division", "phone", "email", "password", "bkashSender", "transactionId", "status", "note", "createdAt", "studentToken"];
+const REG_HEADERS = ["id", "name", "className", "institution", "division", "phone", "email", "password", "bkashSender", "transactionId", "status", "note", "createdAt", "studentToken", "resetHash", "resetExpires", "resetTries", "resetSentAt"];
 const NOTICE_HEADERS = ["id", "message", "active", "createdAt"];
 const CONTACT_HEADERS = ["id", "email", "phone", "message", "status", "createdAt"];
 const QUESTION_HEADERS = ["id", "text", "imageUrl", "optionsJson", "correct", "active", "fixedOrder", "createdAt"];
@@ -33,7 +33,7 @@ const ATTEMPT_HEADERS = [
   "timeMs", "cancelReason", "submitReason", "createdAt",
 ];
 
-const DEFAULT_SETTINGS = { regFee: 16, bkashNumber: "01872821870", siteUrl: "", maintenanceMode: "FALSE", syncSeconds: 5 };
+const DEFAULT_SETTINGS = { regFee: 16, bkashNumber: "01872821870", siteUrl: "", maintenanceMode: "FALSE", syncSeconds: 5, mailRelays: "[]" };
 const EVENT_COUNTERS = { tab: "tab", shot: "shot", fsexit: "fsexit", devtools: "devtools", copy: "copy", rightclick: "rightclick" };
 const DONE_STATUSES = ["submitted", "auto_submitted", "timeout"];
 
@@ -73,8 +73,11 @@ function setup() {
   const st = getSheet_("Settings");
   const existing = st.getDataRange().getValues().slice(1).map(function (r) { return r[0]; });
   Object.keys(DEFAULT_SETTINGS).forEach(function (k) {
-    if (existing.indexOf(k) === -1) st.appendRow([k, DEFAULT_SETTINGS[k]]);
+    if (existing.indexOf(k) === -1) putSetting_(st, 0, k, DEFAULT_SETTINGS[k]);
   });
+  // আগে নম্বর হিসেবে জমা হয়ে শুরুর ০ হারিয়ে গেলে ঠিক করে দেওয়া
+  const bRow = findRow_(st, "bkashNumber", 1);
+  if (bRow > 0) putSetting_(st, bRow, "bkashNumber", normPhone_(st.getRange(bRow, 2).getValue()));
 
   // ডিফল্ট অ্যাডমিন
   const ad = getSheet_("Admins");
@@ -147,13 +150,31 @@ function sheetObjects_(sheet) {
   });
 }
 
-/** নামের সাথে মিলিয়ে সঠিক কলামে নতুন সারি বসায় (হেডারের ক্রম বদলালেও ঠিক থাকে) */
-function appendByHeaders_(sheet, obj) {
+/** যে কলামগুলোর মান সবসময় টেক্সট থাকতে হবে (শুরুর ০ যেন না হারায়, তারিখ-স্ট্রিং যেন তারিখ না হয়ে যায়) */
+const TEXT_HEADERS = ["phone", "bkashSender", "transactionId", "startAt"];
+
+/** নামের সাথে মিলিয়ে সঠিক কলামে নতুন সারি বসায় (হেডারের ক্রম বদলালেও ঠিক থাকে)।
+ *  আগে ওই সারির টেক্সট-কলামগুলোকে "@" ফরম্যাট করে নেয়, তাই 01712… কখনো 1712… হয়ে যায় না। */
+function appendByHeaders_(sheet, obj, noLock) {
   const hs = headers_(sheet);
-  sheet.appendRow(hs.map(function (h) { return Object.prototype.hasOwnProperty.call(obj, h) ? obj[h] : ""; }));
+  const row = hs.map(function (h) { return Object.prototype.hasOwnProperty.call(obj, h) && obj[h] !== undefined && obj[h] !== null ? obj[h] : ""; });
+  const lock = noLock ? null : LockService.getScriptLock();
+  if (lock) lock.waitLock(20000);
+  try {
+    const r = sheet.getLastRow() + 1;
+    hs.forEach(function (h, i) {
+      if (TEXT_HEADERS.indexOf(h) >= 0) sheet.getRange(r, i + 1).setNumberFormat("@");
+    });
+    sheet.getRange(r, 1, 1, hs.length).setValues([row]);
+  } finally {
+    if (lock) lock.releaseLock();
+  }
 }
 
 function writeRow_(sheet, row, hs, obj) {
+  hs.forEach(function (h, i) {
+    if (TEXT_HEADERS.indexOf(h) >= 0) sheet.getRange(row, i + 1).setNumberFormat("@");
+  });
   sheet.getRange(row, 1, 1, hs.length).setValues([hs.map(function (h) { return obj[h] === undefined || obj[h] === null ? "" : obj[h]; })]);
 }
 
@@ -232,10 +253,18 @@ function setSettings_(body) {
   for (let i = 1; i < rows.length; i++) idx[rows[i][0]] = i + 1;
   allowed.forEach(function (k) {
     if (body[k] === undefined) return;
-    if (idx[k]) sh.getRange(idx[k], 2).setValue(body[k]);
-    else sh.appendRow([k, body[k]]);
+    putSetting_(sh, idx[k], k, k === "bkashNumber" ? normPhone_(body[k]) : body[k]);
   });
   cacheDrop_(["settings_v1", "public_v1"]);
+}
+
+/** একটা সেটিংস লাইন লেখে; বিকাশ নম্বর "@" (টেক্সট) ফরম্যাটে, যাতে শুরুর ০ থেকে যায় */
+function putSetting_(sh, row, key, value) {
+  const r = row || sh.getLastRow() + 1;
+  if (!row) sh.getRange(r, 1).setValue(key);
+  const cell = sh.getRange(r, 2);
+  if (key === "bkashNumber") cell.setNumberFormat("@");
+  cell.setValue(key === "bkashNumber" ? String(value) : value);
 }
 
 function syncSeconds_() {
@@ -255,7 +284,7 @@ function publicSettings_() {
     const n = upcoming[0];
     p = {
       regFee: +s.regFee || 16,
-      bkashNumber: String(s.bkashNumber || ""),
+      bkashNumber: normPhone_(s.bkashNumber),
       siteUrl: String(s.siteUrl || ""),
       maintenanceMode: s.maintenanceMode,
       syncSeconds: syncSeconds_(),
@@ -345,7 +374,7 @@ function deleteAdmin_(token, username) {
 function regFromRow_(o) {
   return {
     id: o.id, name: o.name, className: o.className, institution: o.institution, division: o.division,
-    phone: String(o.phone || ""), email: String(o.email || ""), status: o.status || "pending", note: o.note || "",
+    phone: normPhone_(o.phone), email: String(o.email || ""), status: o.status || "pending", note: o.note || "",
     _row: o._row,
   };
 }
@@ -410,6 +439,93 @@ function studentAuth_(token, fresh) {
   const reg = regFromRow_(Object.assign(rowToObj_(hs, sh.getRange(row, 1, 1, hs.length).getValues()[0]), { _row: row }));
   cachePut_("st_" + token, reg, 20);
   return reg;
+}
+
+
+/* ---- পাসওয়ার্ড রিসেট (ইমেইলে ৬ ডিজিটের কোড + লিংক) ---- */
+const RESET_TTL_MS = 15 * 60000;
+const RESET_COOLDOWN_MS = 60000;
+const RESET_MAX_TRIES = 5;
+
+function regByEmail_(email) {
+  const sh = getSheet_("Registrations");
+  ensureHeaders_(sh, REG_HEADERS); // পুরনো শিটে নতুন কলাম না থাকলে যোগ করে নেয়
+  const hs = headers_(sh);
+  const row = findRow_(sh, String(email || "").trim(), hs.indexOf("email") + 1);
+  if (row < 0) return null;
+  return { sh: sh, hs: hs, row: row, o: rowToObj_(hs, sh.getRange(row, 1, 1, hs.length).getValues()[0]) };
+}
+
+function resetCodeHash_(code, email) {
+  return hashPw_(String(code) + "|" + String(email).trim().toLowerCase() + "|reset");
+}
+
+function resetCodeMail_(reg, code) {
+  const site = String(getSettings_().siteUrl || "").replace(/\/$/, "");
+  const link = site
+    ? '<p><a href="' + site + "/student/forgot?email=" + encodeURIComponent(reg.email) + "&code=" + code + '" style="background:#c8102e;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:bold">পাসওয়ার্ড বদলাতে এখানে ক্লিক করুন</a></p>'
+    : "";
+  return mailLayout_("পাসওয়ার্ড রিসেট", [
+    "প্রিয় " + escHtml_(reg.name) + ", আপনার পাসওয়ার্ড রিসেটের কোড:",
+    '<span style="display:block;font-size:32px;letter-spacing:8px;font-weight:bold;color:#064b36;background:#fbf4e4;border:2px dashed #e9a820;padding:12px;text-align:center;border-radius:8px">' + code + "</span>",
+    "কোডটি <b>১৫ মিনিট</b> পর্যন্ত চালু থাকবে। সাইটে কোডটি ও নতুন পাসওয়ার্ড দিন" + (site ? ", অথবা নিচের বাটনে ক্লিক করুন" : "") + "।",
+    link,
+    "<small>আপনি যদি পাসওয়ার্ড রিসেটের অনুরোধ না করে থাকেন, এই ইমেইলটি উপেক্ষা করুন — আপনার পাসওয়ার্ড বদলাবে না। কাউকে এই কোড দেবেন না।</small>",
+  ], false);
+}
+
+/** ধাপ ১: ইমেইলে কোড পাঠানো। ইমেইল নিবন্ধিত কিনা সেটা বাইরে ফাঁস করা হয় না। */
+function requestPasswordReset_(email) {
+  email = String(email || "").trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "সঠিক ইমেইল দিন" };
+  // পুরো সাইটজুড়ে অপব্যবহার ঠেকাতে: ১০ মিনিটে সর্বোচ্চ ৪০টি অনুরোধ
+  const gk = "rs_global";
+  const g = cacheGet_(gk) || { n: 0 };
+  if (g.n >= 40) return { error: "এখন অনেক অনুরোধ আসছে — কয়েক মিনিট পরে আবার চেষ্টা করুন।" };
+  cachePut_(gk, { n: g.n + 1 }, 600);
+
+  const r = regByEmail_(email);
+  if (!r) return { sent: true }; // ইচ্ছাকৃতভাবে একই উত্তর
+  const now = Date.now();
+  if (+r.o.resetSentAt && now - +r.o.resetSentAt < RESET_COOLDOWN_MS) return { sent: true, wait: true };
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const set = function (k, v) { r.sh.getRange(r.row, r.hs.indexOf(k) + 1).setValue(v); };
+  set("resetHash", resetCodeHash_(code, r.o.email));
+  set("resetExpires", now + RESET_TTL_MS);
+  set("resetTries", 0);
+  set("resetSentAt", now);
+  const ok = sendMailSafe_(r.o.email, "বিজয় কুইজ-২০২৬ — পাসওয়ার্ড রিসেট কোড", resetCodeMail_(r.o, code));
+  if (!ok) return { error: "ইমেইল পাঠানো যাচ্ছে না — কিছুক্ষণ পরে আবার চেষ্টা করুন বা আয়োজকদের জানান।" };
+  return { sent: true };
+}
+
+/** ধাপ ২: কোড মিলিয়ে নতুন পাসওয়ার্ড বসানো */
+function confirmPasswordReset_(email, code, newPassword) {
+  const BAD = { error: "কোডটি ভুল বা মেয়াদ শেষ। আবার কোড চেয়ে নিন।" };
+  if (String(newPassword || "").length < 4) return { error: "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে" };
+  const r = regByEmail_(email);
+  if (!r || !r.o.resetHash) return BAD;
+  const now = Date.now();
+  const tries = +r.o.resetTries || 0;
+  if (now > +r.o.resetExpires || tries >= RESET_MAX_TRIES) return BAD;
+  const set = function (k, v) { r.sh.getRange(r.row, r.hs.indexOf(k) + 1).setValue(v); };
+  if (String(r.o.resetHash) !== resetCodeHash_(String(code || "").trim(), r.o.email)) {
+    set("resetTries", tries + 1);
+    return { error: "কোড মেলেনি" + (tries + 1 >= RESET_MAX_TRIES ? " — অনেকবার ভুল হয়েছে, আবার নতুন কোড চেয়ে নিন।" : " (আর " + (RESET_MAX_TRIES - tries - 1) + " বার চেষ্টা করা যাবে)।") };
+  }
+  set("password", hashPw_(newPassword));
+  set("resetHash", "");
+  set("resetExpires", "");
+  set("resetTries", 0);
+  const old = String(r.o.studentToken || "");
+  if (old) cacheDrop_(["st_" + old]);
+  set("studentToken", ""); // সব চালু সেশন বন্ধ
+  sendMailSafe_(r.o.email, "বিজয় কুইজ-২০২৬ — আপনার পাসওয়ার্ড বদলানো হয়েছে", mailLayout_("পাসওয়ার্ড বদলানো হয়েছে ✓", [
+    "প্রিয় " + escHtml_(r.o.name) + ", আপনার পাসওয়ার্ড সফলভাবে বদলানো হয়েছে। নতুন পাসওয়ার্ড দিয়ে এখন লগইন করুন।",
+    "<small>এটা আপনি না করে থাকলে এখনই আয়োজকদের জানান।</small>",
+  ], true));
+  return {};
 }
 
 /* =====================================================================
@@ -799,7 +915,7 @@ function startQuiz_(reg, quizId) {
           orderJson: JSON.stringify(order), answersJson: "{}", answered: 0, tab: 0, shot: 0, fsexit: 0, devtools: 0, copy: 0, rightclick: 0,
           resumes: 0, deviceToken: uuid_(), lastSeenMs: startedAt, currentIndex: 0, eventsJson: "[]", createdAt: new Date().toISOString(),
         };
-        appendByHeaders_(getSheet_("Attempts"), a);
+        appendByHeaders_(getSheet_("Attempts"), a, true);
         ctx = loadAttempt_(a.id);
       }
     } finally {
@@ -879,15 +995,121 @@ function bnDateTime_(iso) {
   return bnDigits_(d.getUTCDate()) + " " + BN_MONTHS[d.getUTCMonth()] + " " + bnDigits_(d.getUTCFullYear()) + ", " + period + " " + bnDigits_(h12 + ":" + ("0" + m).slice(-2));
 }
 
-function sendMailSafe_(to, subject, html) {
+/* ---- ইমেইল পাঠানো: আগে মূল অ্যাকাউন্ট (দিনে ~১০০টি), শেষ হলে একে একে "রিলে" অ্যাকাউন্টগুলো ---- */
+
+const QUOTA_ERR = /too many times|limit|quota|exceeded/i;
+
+function loadRelays_() {
+  return pj_(getSettings_().mailRelays, []).filter(function (r) { return r && r.url && r.secret; });
+}
+
+function saveRelays_(list) {
+  const sh = getSheet_("Settings");
+  const row = findRow_(sh, "mailRelays", 1);
+  putSetting_(sh, row > 0 ? row : 0, "mailRelays", JSON.stringify(list));
+  cacheDrop_(["settings_v1", "relayq"]);
+}
+
+/** অন্য Google অ্যাকাউন্টের MailRelay ওয়েব অ্যাপে অনুরোধ পাঠায় */
+function relayCall_(relay, payload) {
   try {
-    if (!to) return false;
-    MailApp.sendEmail({ to: String(to), subject: subject, htmlBody: html, name: MAIL_NAME });
-    return true;
+    const resp = UrlFetchApp.fetch(relay.url, {
+      method: "post", contentType: "text/plain;charset=utf-8", muteHttpExceptions: true, followRedirects: true,
+      payload: JSON.stringify(Object.assign({ secret: relay.secret }, payload)),
+    });
+    return pj_(resp.getContentText(), null) || { ok: false, code: "BAD", message: "রিলে থেকে সঠিক উত্তর আসেনি (URL বা ‘Who has access: Anyone’ দেখুন)" };
   } catch (e) {
-    Logger.log("ইমেইল পাঠানো যায়নি: " + e);
-    return false;
+    return { ok: false, code: "NET", message: String(e) };
   }
+}
+
+function relayKey_(r) { return "rx_" + hashPw_(r.url).slice(0, 16); }
+
+function ownerEmail_() {
+  try { return Session.getEffectiveUser().getEmail(); } catch (e) { return ""; }
+}
+
+/** fetchQuota=true হলে প্রতিটি রিলের আজকের বাকি কোটা আগে জেনে নেয় (বাল্ক পাঠানোর জন্য) */
+function makeMailer_(fetchQuota) {
+  let local = MailApp.getRemainingDailyQuota();
+  const replyTo = ownerEmail_();
+  const relays = loadRelays_().map(function (r) { return { url: r.url, secret: r.secret, label: r.label || "", remaining: null, dead: false }; });
+  relays.forEach(function (r) {
+    if (cacheGet_(relayKey_(r))) { r.remaining = 0; return; } // আজ কোটা শেষ বলে ক্যাশে আছে
+    if (fetchQuota) {
+      const q = relayCall_(r, { action: "quota" });
+      if (q.ok) r.remaining = +q.remaining || 0; else r.dead = true;
+    }
+  });
+  return {
+    remaining: function () {
+      return local + relays.reduce(function (sum, r) { return sum + (r.dead ? 0 : r.remaining === null ? 1 : r.remaining); }, 0);
+    },
+    send: function (to, subject, html) {
+      if (!to) return false;
+      if (local > 0) {
+        try {
+          MailApp.sendEmail({ to: String(to), subject: subject, htmlBody: html, name: MAIL_NAME });
+          local--;
+          return true;
+        } catch (e) {
+          if (!QUOTA_ERR.test(String(e))) { Logger.log("ইমেইল পাঠানো যায়নি: " + e); return false; } // ঠিকানা ভুল ইত্যাদি
+          local = 0;
+        }
+      }
+      for (let i = 0; i < relays.length; i++) {
+        const r = relays[i];
+        if (r.dead || r.remaining === 0) continue;
+        const j = relayCall_(r, { action: "send", to: String(to), subject: subject, html: html, name: MAIL_NAME, replyTo: replyTo });
+        if (j.ok) { r.remaining = j.remaining === undefined ? null : +j.remaining; return true; }
+        if (j.code === "QUOTA") { r.remaining = 0; cachePut_(relayKey_(r), 1, 1800); continue; }
+        if (j.code === "MAIL") return false; // ঠিকানা ভুল
+        r.dead = true; // সংযোগ/সিক্রেট সমস্যা — এই রিলে বাদ
+      }
+      return false;
+    },
+  };
+}
+
+function sendMailSafe_(to, subject, html) {
+  if (!to) return false;
+  try {
+    if (MailApp.getRemainingDailyQuota() > 0) {
+      MailApp.sendEmail({ to: String(to), subject: subject, htmlBody: html, name: MAIL_NAME });
+      return true;
+    }
+  } catch (e) {
+    if (!QUOTA_ERR.test(String(e))) { Logger.log("ইমেইল পাঠানো যায়নি: " + e); return false; }
+  }
+  return makeMailer_(false).send(to, subject, html);
+}
+
+/** তালিকার সবাইকে একে একে পাঠায়; সময়/কোটা শেষ হলে থেমে nextFrom জানায় (সেখান থেকে আবার শুরু করা যায়, কাউকে দুবার যায় না) */
+function sendList_(list, from, buildMail) {
+  const mailer = makeMailer_(true);
+  const t0 = Date.now();
+  let sent = 0, failed = 0, i = Math.max(0, +from || 0);
+  for (; i < list.length; i++) {
+    if (mailer.remaining() <= 0 || Date.now() - t0 > 240000) break;
+    const m = buildMail(list[i]);
+    if (mailer.send(list[i].email, m.subject, m.html)) sent++;
+    else if (mailer.remaining() <= 0) break;
+    else failed++;
+  }
+  return { sent: sent, failed: failed, total: list.length, nextFrom: i < list.length ? i : null, remaining: mailer.remaining() };
+}
+
+/** সব অ্যাকাউন্ট মিলিয়ে আজ আর কয়টি ইমেইল পাঠানো যাবে (রিলের সংখ্যা ২ মিনিট ক্যাশে থাকে) */
+function totalMailQuota_() {
+  const c = cacheGet_("relayq");
+  if (c) return c;
+  let total = MailApp.getRemainingDailyQuota();
+  loadRelays_().forEach(function (r) {
+    const q = relayCall_(r, { action: "quota" });
+    if (q.ok) total += +q.remaining || 0;
+  });
+  cachePut_("relayq", total, 120);
+  return total;
 }
 
 function mailLayout_(title, lines, withLink) {
@@ -935,31 +1157,27 @@ function notifyConfirmed_(reg) {
 }
 
 /** ৩) লাইভ কুইজের তারিখ ঠিক হলে */
-function notifyQuizScheduled_(reg, quiz) {
-  return sendMailSafe_(
-    reg.email,
-    "বিজয় কুইজ-২০২৬ — লাইভ কুইজের তারিখ ঠিক হয়েছে",
-    mailLayout_("লাইভ কুইজের সময়সূচি", [
+function quizScheduledMail_(reg, quiz) {
+  return {
+    subject: "বিজয় কুইজ-২০২৬ — লাইভ কুইজের তারিখ ঠিক হয়েছে",
+    html: mailLayout_("লাইভ কুইজের সময়সূচি", [
       "প্রিয় " + reg.name + ", আপনার জন্য সুখবর! লাইভ কুইজের সময় নির্ধারিত হয়েছে:",
       "<b>" + quiz.title + "</b><br>তারিখ ও সময়: <b>" + bnDateTime_(quiz.startAt) + "</b><br>প্রশ্ন: " + bnDigits_(quiz.questionCount) + "টি · সময়: " + bnDigits_(quiz.durationMin) + " মিনিট",
       "নির্ধারিত সময়ে লগইন করে ‘লাইভ কুইজ দিন’ বাটনে ক্লিক করুন। শুরুর আগে নিয়মগুলো ভালো করে পড়ে নেবেন।",
-    ], true)
-  );
+    ], true),
+  };
 }
 
-function sendQuizEmails_(quiz) {
+function sendQuizEmails_(quiz, from) {
   const regs = sheetObjects_(getSheet_("Registrations")).filter(function (r) { return r.status === "confirmed"; });
-  let quota = MailApp.getRemainingDailyQuota();
-  let sent = 0, skipped = 0;
-  const t0 = Date.now();
-  regs.forEach(function (r) {
-    if (quota <= 0 || Date.now() - t0 > 270000) { skipped++; return; }
-    if (notifyQuizScheduled_(r, quiz)) { sent++; quota--; } else skipped++;
-  });
-  const sh = getSheet_("Quizzes");
-  const row = findRow_(sh, quiz.id);
-  if (row > 0) sh.getRange(row, QUIZ_HEADERS.indexOf("mailSentAt") + 1).setValue(new Date().toISOString());
-  return { sent: sent, skipped: skipped, remaining: quota };
+  const res = sendList_(regs, from, function (r) { return quizScheduledMail_(r, quiz); });
+  if (res.sent > 0) {
+    const sh = getSheet_("Quizzes");
+    const row = findRow_(sh, quiz.id);
+    if (row > 0) sh.getRange(row, QUIZ_HEADERS.indexOf("mailSentAt") + 1).setValue(new Date().toISOString());
+  }
+  cacheDrop_(["relayq"]);
+  return res;
 }
 
 function notifyCancelled_(regId, quizTitle) {
@@ -998,7 +1216,7 @@ function monitor_(quizId) {
   const rows = data.list.map(function (a) {
     const total = pj_(a.orderJson, []).length;
     return {
-      id: a.id, name: a.name, className: a.className, institution: a.institution, phone: String(a.phone || ""), status: a.status,
+      id: a.id, name: a.name, className: a.className, institution: a.institution, phone: normPhone_(a.phone), status: a.status,
       answered: +a.answered || 0, total: total, startedAt: +a.startedAtMs || 0, endsAt: +a.deadlineMs || 0, submittedAt: +a.submittedAtMs || 0,
       tab: +a.tab || 0, shot: +a.shot || 0, fsexit: +a.fsexit || 0, devtools: +a.devtools || 0, copy: +a.copy || 0, rightclick: +a.rightclick || 0,
       resumes: +a.resumes || 0, lastSeen: +a.lastSeenMs || 0, currentIndex: +a.currentIndex || 0, flags: flagged_(a),
@@ -1021,7 +1239,7 @@ function monitor_(quizId) {
       notStarted: confirmed.filter(function (r) { return !started[r.id]; }).length,
     },
     rows: rows,
-    notStarted: confirmed.filter(function (r) { return !started[r.id]; }).slice(0, 300).map(function (r) { return { name: r.name, phone: String(r.phone), className: r.className }; }),
+    notStarted: confirmed.filter(function (r) { return !started[r.id]; }).slice(0, 300).map(function (r) { return { name: r.name, phone: normPhone_(r.phone), className: r.className }; }),
   };
 }
 
@@ -1060,7 +1278,7 @@ function quizResults_(quizId) {
     }
     const finished = DONE_STATUSES.indexOf(a.status) >= 0;
     return {
-      id: a.id, name: a.name, className: a.className, institution: a.institution, phone: String(a.phone || ""),
+      id: a.id, name: a.name, className: a.className, institution: a.institution, phone: normPhone_(a.phone),
       correct: c, wrong: w, unanswered: u, score: sc, timeMs: finished ? +a.timeMs || 0 : null,
       status: a.status, statusLabel: STATUS_BN[a.status] || a.status, flags: flagged_(a), startedAt: +a.startedAtMs || 0, rank: 0,
     };
@@ -1079,7 +1297,7 @@ function overview_() {
   return {
     registrations: c,
     activeQuestions: allQuestions_().filter(function (q) { return q.active; }).length,
-    mailQuota: MailApp.getRemainingDailyQuota(),
+    mailQuota: totalMailQuota_(),
   };
 }
 
@@ -1130,18 +1348,56 @@ function sendBulkEmail_(b) {
   };
   if (b.testTo) {
     const okSent = sendMailSafe_(String(b.testTo).trim(), "[টেস্ট] " + subject, render("আপনার নাম"));
-    return okSent ? { sent: 1, skipped: 0, total: 1, remaining: MailApp.getRemainingDailyQuota(), test: true } : { error: "টেস্ট ইমেইল পাঠানো যায়নি — ঠিকানা ঠিক আছে কি দেখুন" };
+    return okSent ? { sent: 1, failed: 0, total: 1, nextFrom: null, remaining: totalMailQuota_(), test: true } : { error: "টেস্ট ইমেইল পাঠানো যায়নি — ঠিকানা ঠিক আছে কি দেখুন" };
   }
   const list = bulkRecipients_(b.audience);
   if (!list.length) return { error: "এই তালিকায় কেউ নেই" };
-  let quota = MailApp.getRemainingDailyQuota();
-  let sent = 0, skipped = 0;
-  const t0 = Date.now();
-  list.forEach(function (r) {
-    if (quota <= 0 || Date.now() - t0 > 270000) { skipped++; return; }
-    if (sendMailSafe_(r.email, subject, render(r.name))) { sent++; quota--; } else skipped++;
-  });
-  return { sent: sent, skipped: skipped, total: list.length, remaining: quota };
+  const res = sendList_(list, b.from, function (r) { return { subject: subject, html: render(r.name) }; });
+  cacheDrop_(["relayq"]);
+  return res;
+}
+
+/* ---- ইমেইল রিলে ব্যবস্থাপনা ---- */
+function listRelays_() {
+  const relays = loadRelays_();
+  return {
+    mainEmail: ownerEmail_(),
+    mainRemaining: MailApp.getRemainingDailyQuota(),
+    relays: relays.map(function (r, i) {
+      const q = relayCall_(r, { action: "quota" });
+      return { index: i, label: r.label || "রিলে " + (i + 1), host: String(r.url).replace(/^https:\/\/script\.google\.com\/macros\/s\//, "").slice(0, 14) + "…", ok: !!q.ok, remaining: q.ok ? +q.remaining : 0, error: q.ok ? "" : q.message || q.code || "" };
+    }),
+  };
+}
+
+function addRelay_(b) {
+  const url = String(b.url || "").trim();
+  const secret = String(b.secret || "").trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^\s]+\/exec$/.test(url)) return "URL সঠিক নয় — ‘https://script.google.com/macros/s/…/exec’ আকারের হতে হবে";
+  if (!secret) return "গোপন কোড (সিক্রেট) দিন";
+  const list = loadRelays_();
+  if (list.length >= 15) return "সর্বোচ্চ ১৫টি রিলে যোগ করা যায়";
+  if (list.some(function (r) { return r.url === url; })) return "এই রিলে আগেই যোগ করা আছে";
+  const q = relayCall_({ url: url, secret: secret }, { action: "quota" });
+  if (!q.ok) return q.code === "AUTH" ? "গোপন কোড (সিক্রেট) মেলেনি — রিলের RELAY_SECRET আর এখানকার কোড একই হতে হবে" : "রিলের সাথে যোগাযোগ হয়নি: " + (q.message || q.code || "");
+  list.push({ label: String(b.label || "").trim() || "রিলে " + (list.length + 1), url: url, secret: secret });
+  saveRelays_(list);
+  return "";
+}
+
+function deleteRelay_(index) {
+  const list = loadRelays_();
+  if (index < 0 || index >= list.length) return "রিলে পাওয়া যায়নি";
+  list.splice(index, 1);
+  saveRelays_(list);
+  return "";
+}
+
+function testRelay_(index, to) {
+  const r = loadRelays_()[index];
+  if (!r) return "রিলে পাওয়া যায়নি";
+  const j = relayCall_(r, { action: "send", to: String(to || "").trim(), subject: "[টেস্ট] বিজয় কুইজ-২০২৬ — ইমেইল রিলে", html: mailLayout_("রিলে ঠিকমতো কাজ করছে ✓", ["এই ইমেইলটি অতিরিক্ত Google অ্যাকাউন্ট (রিলে) থেকে এসেছে।"], false), name: MAIL_NAME, replyTo: ownerEmail_() });
+  return j.ok ? "" : j.message || j.code || "পাঠানো যায়নি";
 }
 
 /* =====================================================================
@@ -1203,6 +1459,8 @@ function doPost(e) {
       }
 
       /* ---- শিক্ষার্থী ---- */
+      case "requestPasswordReset": return res_(requestPasswordReset_(b.email));
+      case "confirmPasswordReset": return res_(confirmPasswordReset_(b.email, b.code, b.newPassword));
       case "studentLogin": {
         const token = studentLogin_(b.email, b.password);
         return token ? ok_({ token: token }) : fail_("ভুল ইমেইল বা পাসওয়ার্ড।");
@@ -1234,7 +1492,7 @@ function doPost(e) {
         rows.forEach(function (r) { const k = norm(r.transactionId); if (k) cnt[k] = (cnt[k] || 0) + 1; });
         return ok_(rows.map(function (r) {
           const o = regFromRow_(r);
-          o.bkashSender = String(r.bkashSender || "");
+          o.bkashSender = normPhone_(r.bkashSender);
           o.transactionId = String(r.transactionId || "");
           o.createdAt = toIso_(r.createdAt);
           o.duplicateTrx = !!norm(r.transactionId) && cnt[norm(r.transactionId)] > 1;
@@ -1268,7 +1526,7 @@ function doPost(e) {
         return ok_({});
       }
       case "adminListContacts":
-        return ok_(sheetObjects_(getSheet_("Contacts")).map(function (c) { return { id: c.id, email: c.email, phone: String(c.phone || ""), message: c.message, status: c.status, createdAt: toIso_(c.createdAt) }; }));
+        return ok_(sheetObjects_(getSheet_("Contacts")).map(function (c) { return { id: c.id, email: c.email, phone: normPhone_(c.phone), message: c.message, status: c.status, createdAt: toIso_(c.createdAt) }; }));
       case "adminMarkContactDone": {
         const sh = getSheet_("Contacts");
         const row = findRow_(sh, b.id);
@@ -1329,7 +1587,7 @@ function doPost(e) {
       case "adminSendQuizEmails": {
         const q = quizById_(b.id);
         if (!q) return fail_("কুইজ পাওয়া যায়নি");
-        return ok_(sendQuizEmails_(q));
+        return ok_(sendQuizEmails_(q, b.from));
       }
 
       /* ---- মনিটর ও ফলাফল ---- */
@@ -1354,6 +1612,10 @@ function doPost(e) {
         saveAttempt_(ctx);
         return ok_({});
       }
+      case "adminListRelays": return ok_(listRelays_());
+      case "adminAddRelay": { const e = addRelay_(b); return e ? fail_(e) : ok_({}); }
+      case "adminDeleteRelay": { const e = deleteRelay_(+b.index); return e ? fail_(e) : ok_({}); }
+      case "adminTestRelay": { const e = testRelay_(+b.index, b.to); return e ? fail_(e) : ok_({}); }
       case "adminSendBulkEmail": return res_(sendBulkEmail_(b));
       case "adminQuizResults": return res_(quizResults_(b.quizId));
 

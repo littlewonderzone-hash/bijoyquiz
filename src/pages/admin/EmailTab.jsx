@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { bn, fmtDateTime } from "../../lib/format";
-import { Btn, Confirm, Field, Msg } from "./ui";
+import { Badge, Btn, Confirm, Field, Msg } from "./ui";
 
 const BASE_AUDIENCES = [
   ["all", "সব নিবন্ধিত (পেন্ডিং, কনফার্মড, রিজেক্টেড — সবাই)"],
@@ -31,6 +31,8 @@ export default function EmailTab({ call }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
+  const [nextFrom, setNextFrom] = useState(null); // কোটা/সময় শেষে থেমে গেলে এখান থেকে আবার শুরু
+  const [relayVer, setRelayVer] = useState(0);
 
   async function loadQuota() {
     const o = await call((t) => api.adminOverview(t));
@@ -51,21 +53,28 @@ export default function EmailTab({ call }) {
     ]),
   ];
 
-  async function send(test) {
+  async function send(test, from = 0) {
     setBusy(true);
     setMsg(null);
     setConfirm(false);
-    const res = await call((t) => api.adminSendBulkEmail(t, { audience, subject, message, testTo: test ? testTo.trim() : "" }));
+    const res = await call((t) => api.adminSendBulkEmail(t, { audience, subject, message, from, testTo: test ? testTo.trim() : "" }));
     setBusy(false);
     if (res.ok) {
       const d = res.data;
-      setMsg({
-        type: "ok",
-        text: d.test
-          ? `টেস্ট ইমেইল পাঠানো হয়েছে (${testTo}) — ইনবক্স/স্প্যাম দেখুন।`
-          : `${bn(d.sent)} জনকে ইমেইল পাঠানো হয়েছে (মোট ${bn(d.total)} জনের মধ্যে)।${d.skipped ? ` ${bn(d.skipped)} জনকে পাঠানো যায়নি — দৈনিক সীমা শেষ বা ঠিকানা ভুল। পরদিন আবার চেষ্টা করুন।` : ""}`,
-      });
+      if (d.test) {
+        setMsg({ type: "ok", text: `টেস্ট ইমেইল পাঠানো হয়েছে (${testTo}) — ইনবক্স/স্প্যাম দেখুন।` });
+      } else {
+        setNextFrom(d.nextFrom);
+        setMsg({
+          type: d.nextFrom === null ? "ok" : "err",
+          text:
+            `${bn(d.sent)} জনকে ইমেইল পাঠানো হয়েছে (তালিকায় মোট ${bn(d.total)} জন)।` +
+            (d.failed ? ` ${bn(d.failed)}টি ঠিকানায় যায়নি (ঠিকানা ভুল হতে পারে)।` : "") +
+            (d.nextFrom !== null ? ` আজকের ইমেইল-সীমা বা সময় শেষ হয়ে গেছে — ${bn(d.total - d.nextFrom)} জন বাকি আছে। নিচের ‘বাকিদের পাঠান’ বাটন চাপুন (নতুন রিলে যোগ করেও চাপতে পারেন; আগের কেউ আবার পাবে না)।` : " সবার কাছে পাঠানো সম্পন্ন ✓"),
+        });
+      }
       setQuota(d.remaining);
+      setRelayVer((v) => v + 1);
     } else setMsg({ type: "err", text: res.message || "পাঠানো যায়নি।" });
   }
 
@@ -103,8 +112,11 @@ export default function EmailTab({ call }) {
 
           <Msg msg={msg} />
           <div className="flex flex-wrap items-center gap-3">
-            <Btn tone="red" disabled={busy || !ready} onClick={() => setConfirm(true)}>{busy ? "পাঠানো হচ্ছে… (অপেক্ষা করুন)" : "✉ সবাইকে পাঠান"}</Btn>
-            {quota !== null && <span className="text-xs text-[var(--color-text)]/65">আজ আরও {bn(quota)}টি ইমেইল পাঠানো যাবে</span>}
+            <Btn tone="red" disabled={busy || !ready} onClick={() => { setNextFrom(null); setConfirm(true); }}>{busy ? "পাঠানো হচ্ছে… (অপেক্ষা করুন)" : "✉ সবাইকে পাঠান"}</Btn>
+            {nextFrom !== null && !busy && (
+              <Btn tone="gold" onClick={() => send(false, nextFrom)}>⏭ বাকিদের পাঠান</Btn>
+            )}
+            {quota !== null && <span className="text-xs text-[var(--color-text)]/65">সব অ্যাকাউন্ট মিলিয়ে আজ আরও {bn(quota)}টি ইমেইল পাঠানো যাবে</span>}
           </div>
         </div>
       </section>
@@ -127,6 +139,10 @@ export default function EmailTab({ call }) {
         </p>
       </section>
 
+      <div className="lg:col-span-2">
+        <RelayManager call={call} version={relayVer} />
+      </div>
+
       {confirm && (
         <Confirm
           text={`‘${audiences.find((a) => a[0] === audience)?.[1]}’ তালিকার সবাইকে এই ইমেইল পাঠাবেন? পাঠানোর পর ফেরানো যাবে না।`}
@@ -136,5 +152,95 @@ export default function EmailTab({ call }) {
         />
       )}
     </div>
+  );
+}
+
+function RelayManager({ call, version }) {
+  const [data, setData] = useState(null);
+  const [form, setForm] = useState({ label: "", url: "", secret: "" });
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [testIdx, setTestIdx] = useState(null);
+  const [testTo, setTestTo] = useState("");
+
+  async function load() {
+    const res = await call((t) => api.adminListRelays(t));
+    if (res.ok) setData(res.data);
+  }
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
+
+  async function add() {
+    setBusy(true);
+    setMsg(null);
+    const res = await call((t) => api.adminAddRelay(t, form));
+    setBusy(false);
+    if (res.ok) {
+      setForm({ label: "", url: "", secret: "" });
+      setMsg({ type: "ok", text: "রিলে যোগ হয়েছে ✓ — এখন থেকে মূল অ্যাকাউন্টের সীমা শেষ হলে এখান থেকেও ইমেইল যাবে।" });
+      load();
+    } else setMsg({ type: "err", text: res.message });
+  }
+
+  async function del(i) {
+    await call((t) => api.adminDeleteRelay(t, i));
+    load();
+  }
+
+  async function test(i) {
+    setMsg(null);
+    const res = await call((t) => api.adminTestRelay(t, i, testTo.trim()));
+    setMsg(res.ok ? { type: "ok", text: `টেস্ট ইমেইল গেছে (${testTo}) — ইনবক্স/স্প্যাম দেখুন।` } : { type: "err", text: res.message });
+    setTestIdx(null);
+  }
+
+  return (
+    <section className="rounded-2xl border-2 border-[var(--color-ink)]/25 bg-white p-4">
+      <h3 className="bq-serif text-lg font-black text-[var(--color-ink)]">ইমেইল অ্যাকাউন্ট (রিলে) — দৈনিক সীমা বাড়ানোর জন্য</h3>
+      <p className="mt-1 text-xs text-[var(--color-text)]/65">
+        একটা Gmail অ্যাকাউন্ট দিনে ~১০০টি ইমেইল পাঠাতে পারে। অতিরিক্ত Gmail অ্যাকাউন্টে <b>MailRelay.gs</b> বসিয়ে এখানে যোগ করলে মূল অ্যাকাউন্টের সীমা শেষ হলে স্বয়ংক্রিয়ভাবে পরের অ্যাকাউন্ট থেকে ইমেইল যাবে। (ধাপগুলো README_BN.md-তে আছে।)
+      </p>
+
+      {!data ? (
+        <p className="mt-3 text-sm text-[var(--color-text)]/60">লোড হচ্ছে…</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--color-paper)] px-3 py-2 text-sm">
+            <span className="font-semibold">⭐ মূল অ্যাকাউন্ট {data.mainEmail && <span className="font-normal text-[var(--color-text)]/60">({data.mainEmail})</span>}</span>
+            <Badge tone={data.mainRemaining > 0 ? "green" : "red"}>আজ বাকি {bn(data.mainRemaining)}টি</Badge>
+          </li>
+          {data.relays.map((r) => (
+            <li key={r.index} className="rounded-lg bg-[var(--color-paper)] px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">{r.label} <span className="font-normal text-[var(--color-text)]/50">{r.host}</span></span>
+                <div className="flex items-center gap-2">
+                  {r.ok ? <Badge tone={r.remaining > 0 ? "green" : "red"}>আজ বাকি {bn(r.remaining)}টি</Badge> : <Badge tone="red">সংযোগ নেই</Badge>}
+                  <button className="text-xs font-bold text-[var(--color-bluepen)]" onClick={() => setTestIdx(testIdx === r.index ? null : r.index)}>টেস্ট</button>
+                  <button className="text-xs font-bold text-[var(--color-redpen)]" onClick={() => del(r.index)}>সরান</button>
+                </div>
+              </div>
+              {!r.ok && <p className="mt-1 text-xs text-[var(--color-redpen)]">{r.error}</p>}
+              {testIdx === r.index && (
+                <div className="mt-2 flex gap-2">
+                  <input className="input !py-1.5" type="email" placeholder="যে ইমেইলে টেস্ট যাবে" value={testTo} onChange={(e) => setTestTo(e.target.value)} />
+                  <Btn tone="ink" disabled={!testTo.trim()} onClick={() => test(r.index)}>পাঠান</Btn>
+                </div>
+              )}
+            </li>
+          ))}
+          {data.relays.length === 0 && <li className="text-sm text-[var(--color-text)]/55">এখনো কোনো রিলে যোগ করা হয়নি।</li>}
+        </ul>
+      )}
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        <input className="input" placeholder="নাম (যেমনঃ রিলে ২)" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+        <input className="input" placeholder="রিলের Web app URL (…/exec)" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />
+        <input className="input" placeholder="গোপন কোড (RELAY_SECRET)" value={form.secret} onChange={(e) => setForm({ ...form, secret: e.target.value })} autoComplete="off" />
+      </div>
+      <div className="mt-2"><Msg msg={msg} /></div>
+      <Btn tone="red" className="mt-2" disabled={busy || !form.url.trim() || !form.secret.trim()} onClick={add}>{busy ? "যাচাই হচ্ছে…" : "+ রিলে যোগ করুন"}</Btn>
+    </section>
   );
 }

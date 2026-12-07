@@ -17,6 +17,7 @@ export default function SettingsTab({ call }) {
   const [admins, setAdmins] = useState([]);
   const [na, setNa] = useState({ username: "", password: "" });
   const [adMsg, setAdMsg] = useState(null);
+  const [showNa, setShowNa] = useState(true);
 
   const load = useCallback(async () => {
     const [a, b, c, d, e] = await Promise.all([
@@ -58,8 +59,9 @@ export default function SettingsTab({ call }) {
     setAdMsg(null);
     const res = await call((t) => api.adminAddAdmin(t, na.username, na.password));
     if (res.ok) {
+      const done = na;
+      setAdMsg({ type: "ok", text: `নতুন অ্যাডমিন যোগ হয়েছে — ইউজারনেম: ${done.username} · পাসওয়ার্ড: ${done.password} (এখনই নোট করে নিন, পরে আর দেখা যাবে না)` });
       setNa({ username: "", password: "" });
-      setAdMsg({ type: "ok", text: "নতুন অ্যাডমিন যোগ হয়েছে।" });
       load();
     } else setAdMsg({ type: "err", text: res.message });
   }
@@ -188,7 +190,11 @@ export default function SettingsTab({ call }) {
           </ul>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             <input className="input" placeholder="নতুন ইউজারনেম" value={na.username} onChange={(e) => setNa({ ...na, username: e.target.value })} />
-            <input className="input" type="password" placeholder="পাসওয়ার্ড (৬+ অক্ষর)" value={na.password} onChange={(e) => setNa({ ...na, password: e.target.value })} />
+            <input className="input" type={showNa ? "text" : "password"} placeholder="পাসওয়ার্ড (৬+ অক্ষর)" value={na.password} onChange={(e) => setNa({ ...na, password: e.target.value })} autoComplete="off" />
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-3 text-xs font-bold">
+            <button type="button" className="text-[var(--color-bluepen)]" onClick={() => setShowNa(!showNa)}>{showNa ? "🙈 পাসওয়ার্ড লুকান" : "👁 পাসওয়ার্ড দেখুন"}</button>
+            <button type="button" className="text-[var(--color-bluepen)]" onClick={() => { setNa({ ...na, password: Array.from(crypto.getRandomValues(new Uint32Array(10))).map((n) => "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[n % 55]).join("") }); setShowNa(true); }}>🎲 র‍্যান্ডম পাসওয়ার্ড বানান</button>
           </div>
           <div className="mt-2"><Msg msg={adMsg} /></div>
           <Btn tone="ink" className="mt-2" onClick={addAdmin}>+ অ্যাডমিন যোগ করুন</Btn>

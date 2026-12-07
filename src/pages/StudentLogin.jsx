@@ -47,6 +47,9 @@ export default function StudentLogin() {
             {loading ? "লগইন হচ্ছে…" : "লগইন করুন"}
           </button>
           {loading && <Loader />}
+          <p className="text-center text-sm">
+            <Link to="/student/forgot" className="font-semibold text-[var(--color-bluepen)] underline">পাসওয়ার্ড ভুলে গেছেন?</Link>
+          </p>
         </form>
       </div>
 

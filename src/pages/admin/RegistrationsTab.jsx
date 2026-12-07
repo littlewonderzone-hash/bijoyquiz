@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import { bn, fmtDateTime } from "../../lib/format";
-import { downloadCsv } from "../../lib/printPdf";
+import { csvText, downloadCsv } from "../../lib/printPdf";
 import { Badge, Btn, Modal, Msg } from "./ui";
 import Loader from "../../components/Loader";
 
@@ -62,7 +62,7 @@ export default function RegistrationsTab({ call }) {
   function exportCsv() {
     downloadCsv("registrations.csv", [
       ["নাম", "শ্রেণি", "প্রতিষ্ঠান", "বিভাগ", "মোবাইল", "ইমেইল", "বিকাশ নম্বর", "TrxID", "স্ট্যাটাস", "তারিখ"],
-      ...(rows || []).map((r) => [r.name, r.className, r.institution, r.division, r.phone, r.email, r.bkashSender, r.transactionId, ST[r.status]?.[0] || r.status, r.createdAt]),
+      ...(rows || []).map((r) => [r.name, r.className, r.institution, r.division, csvText(r.phone), r.email, csvText(r.bkashSender), r.transactionId, ST[r.status]?.[0] || r.status, r.createdAt]),
     ]);
   }
 

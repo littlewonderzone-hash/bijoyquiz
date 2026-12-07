@@ -4,6 +4,7 @@ import Home from "./pages/Home";
 import Register from "./pages/Register";
 import CheckStatus from "./pages/CheckStatus";
 import StudentLogin from "./pages/StudentLogin";
+import ForgotPassword from "./pages/ForgotPassword";
 import StudentPortal from "./pages/StudentPortal";
 import Contact from "./pages/Contact";
 import QuizExam from "./pages/QuizExam";
@@ -31,6 +32,7 @@ export default function App() {
         <Route path="/status" element={<PublicLayout><CheckStatus /></PublicLayout>} />
         <Route path="/contact" element={<PublicLayout><Contact /></PublicLayout>} />
         <Route path="/student/login" element={<PublicLayout><StudentLogin /></PublicLayout>} />
+        <Route path="/student/forgot" element={<PublicLayout><ForgotPassword /></PublicLayout>} />
         <Route path="/student" element={<StudentPortal />} />
 
         {/* পরীক্ষার পেজ ইচ্ছাকৃতভাবে সাইট হেডার/ফুটার ছাড়া — ফুলস্ক্রিন এক্সাম মোডের জন্য */}

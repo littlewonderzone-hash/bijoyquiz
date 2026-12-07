@@ -32,6 +32,8 @@ export const api = {
   submitContact: (data) => callApi("submitContact", data),
 
   // ---- শিক্ষার্থী ----
+  requestPasswordReset: (email) => callApi("requestPasswordReset", { email }),
+  confirmPasswordReset: (email, code, newPassword) => callApi("confirmPasswordReset", { email, code, newPassword }),
   studentLogin: (email, password) => callApi("studentLogin", { email, password }),
   studentMe: (token) => callApi("studentMe", { token }),
   quizInfo: (token, quizId) => callApi("quizInfo", { token, quizId }),
@@ -66,7 +68,11 @@ export const api = {
   adminListQuizzes: (token) => callApi("adminListQuizzes", { token }),
   adminSaveQuiz: (token, quiz) => callApi("adminSaveQuiz", { token, ...quiz }),
   adminDeleteQuiz: (token, id) => callApi("adminDeleteQuiz", { token, id }),
-  adminSendQuizEmails: (token, id) => callApi("adminSendQuizEmails", { token, id }),
+  adminSendQuizEmails: (token, id, from) => callApi("adminSendQuizEmails", { token, id, from }),
+  adminListRelays: (token) => callApi("adminListRelays", { token }),
+  adminAddRelay: (token, relay) => callApi("adminAddRelay", { token, ...relay }),
+  adminDeleteRelay: (token, index) => callApi("adminDeleteRelay", { token, index }),
+  adminTestRelay: (token, index, to) => callApi("adminTestRelay", { token, index, to }),
 
   adminSendBulkEmail: (token, payload) => callApi("adminSendBulkEmail", { token, ...payload }),
 

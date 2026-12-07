@@ -68,9 +68,12 @@ export function printResultsPdf({ quiz, rows, logoUrl }) {
   w.document.close();
 }
 
+/** Excel-এ খুললেও নম্বরের শুরুর ০ না হারানোর জন্য ="017…" আকারে লেখা */
+export const csvText = (v) => (v ? `="${String(v).replace(/"/g, "")}"` : "");
+
 export function downloadCsv(filename, rows) {
   const csv = rows
-    .map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(","))
+    .map((r) => r.map((c) => (typeof c === "string" && c.startsWith('="') ? c : `"${String(c ?? "").replace(/"/g, '""')}"`)).join(","))
     .join("\r\n");
   const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");

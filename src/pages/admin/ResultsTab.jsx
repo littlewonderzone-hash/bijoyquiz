@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { bn, fmtDuration } from "../../lib/format";
-import { downloadCsv, printResultsPdf } from "../../lib/printPdf";
+import { csvText, downloadCsv, printResultsPdf } from "../../lib/printPdf";
 import { Badge, Btn, Msg } from "./ui";
 import { AttemptDetail, QuizSelect, STATUS_LABEL } from "./MonitorTab";
 import Loader from "../../components/Loader";
@@ -35,7 +35,7 @@ export default function ResultsTab({ call }) {
   function csv() {
     downloadCsv(`result-${data.quiz.title}.csv`, [
       ["র‍্যাঙ্ক", "নাম", "শ্রেণি", "প্রতিষ্ঠান", "মোবাইল", "সঠিক", "ভুল", "বাকি", "নম্বর", "সময় (মি:সে.মিলি)", "অবস্থা"],
-      ...data.rows.map((r) => [r.rank || "", r.name, r.className, r.institution, r.phone, r.correct, r.wrong, r.unanswered, r.score, fmtDuration(r.timeMs), r.statusLabel]),
+      ...data.rows.map((r) => [r.rank || "", r.name, r.className, r.institution, csvText(r.phone), r.correct, r.wrong, r.unanswered, r.score, fmtDuration(r.timeMs), r.statusLabel]),
     ]);
   }
 

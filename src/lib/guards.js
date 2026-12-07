@@ -72,25 +72,45 @@ export function installGuards({ onEvent, onFocus, onDevtools }) {
     }
   };
 
+  // মডিফায়ার কি (এগুলো একা চাপলে "অন্য কোনো কি" ধরা হয় না)
+  const MODS = ["shift", "meta", "control", "alt", "altgraph", "os", "capslock", "contextmenu"];
+  let lastNonMod = 0;
+  let comboTimer = null;
+
   const onKeyDown = (e) => {
     const k = (e.key || "").toLowerCase();
     const ctrl = e.ctrlKey || e.metaKey;
+    const isMod = MODS.indexOf(k) >= 0;
+    if (!isMod) lastNonMod = Date.now();
+
     if (k === "printscreen") {
       clearClipboard();
       fire("shot", "PrintScreen");
       return;
     }
-    // Windows: Win+Shift+S (Snipping Tool)
-    if (e.metaKey && e.shiftKey && k === "s") {
-      fire("shot", "Win+Shift+S");
-      return;
+
+    // Win+Shift+S (Windows Snipping Tool) / Cmd+Shift+3-4-5 (Mac):
+    // অপারেটিং সিস্টেম শেষের কি-টা (S/3/4/5) ব্রাউজারকে পৌঁছাতে দেয় না — তাই দুটো মডিফায়ার (Win/Cmd + Shift)
+    // একসাথে চাপা পড়ে আর তৃতীয় কোনো কি না এলে সেটাকে স্ক্রিনশট-শর্টকাট ধরা হয়।
+    if (e.metaKey && e.shiftKey) {
+      if (["s", "3", "4", "5", "#", "$", "%"].indexOf(k) >= 0) {
+        fire("shot", (e.key === "S" || k === "s" ? "Win/Cmd+Shift+S" : "Cmd+Shift+" + e.key));
+        stop(e);
+        return;
+      }
+      if (isMod) {
+        const t0 = Date.now();
+        clearTimeout(comboTimer);
+        comboTimer = setTimeout(() => {
+          if (lastNonMod < t0) fire("shot", "Win/Cmd+Shift (স্ক্রিনশট শর্টকাট)");
+        }, 600);
+      }
     }
-    // Mac: Cmd+Shift+3/4/5
-    if (e.metaKey && e.shiftKey && ["3", "4", "5", "#", "$", "%"].includes(e.key)) {
-      fire("shot", "Cmd+Shift+" + e.key);
-      stop(e);
-      return;
+    // Alt+PrintScreen / Win+PrintScreen / Win+Alt+PrintScreen ও Windows Game Bar (Win+Alt+R / Win+G)
+    if (e.metaKey && (k === "g" || (e.altKey && (k === "r" || k === "printscreen")))) {
+      fire("shot", "Win+" + e.key);
     }
+
     if (
       k === "f12" ||
       (ctrl && e.shiftKey && ["i", "j", "c", "k"].includes(k)) ||
@@ -174,6 +194,7 @@ export function installGuards({ onEvent, onFocus, onDevtools }) {
     window.removeEventListener("beforeprint", onBeforePrint);
     window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("popstate", onPop);
+    clearTimeout(comboTimer);
     document.body.classList.remove("bq-exam-active");
   };
 }

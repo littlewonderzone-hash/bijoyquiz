@@ -47,6 +47,7 @@ export default function QuizzesTab({ call }) {
   const [saving, setSaving] = useState(false);
   const [del, setDel] = useState(null);
   const [mailing, setMailing] = useState("");
+  const [mailNext, setMailNext] = useState({}); // কুইজ-আইডি → কোথা থেকে আবার শুরু
 
   const load = useCallback(async () => {
     const res = await call((t) => api.adminListQuizzes(t));
@@ -93,7 +94,8 @@ export default function QuizzesTab({ call }) {
     if (res.ok) {
       setForm(null);
       const m = res.data?.mail;
-      setMsg({ type: "ok", text: "কুইজ সংরক্ষিত হয়েছে।" + (m ? ` ইমেইল পাঠানো হয়েছে ${bn(m.sent)} জনকে${m.skipped ? `, ${bn(m.skipped)} জনকে পাঠানো যায়নি (দৈনিক সীমা)` : ""}।` : "") });
+      setMsg({ type: "ok", text: "কুইজ সংরক্ষিত হয়েছে।" + (m ? ` ইমেইল পাঠানো হয়েছে ${bn(m.sent)} জনকে${m.nextFrom !== null ? ` — আজকের সীমা শেষ, ${bn(m.total - m.nextFrom)} জন বাকি; তালিকায় ‘ইমেইল পাঠান’ চেপে বাকিদের পাঠান` : ""}।` : "") });
+      if (m && m.nextFrom !== null) setMailNext((o) => ({ ...o, [res.data.id]: m.nextFrom }));
       load();
     } else setMsg({ type: "err", text: res.message || "সংরক্ষণ হয়নি।" });
   }
@@ -101,10 +103,16 @@ export default function QuizzesTab({ call }) {
   async function sendMails(q) {
     setMailing(q.id);
     setMsg(null);
-    const res = await call((t) => api.adminSendQuizEmails(t, q.id));
+    const res = await call((t) => api.adminSendQuizEmails(t, q.id, mailNext[q.id] || 0));
     setMailing("");
-    if (res.ok) setMsg({ type: "ok", text: `${bn(res.data.sent)} জনকে ইমেইল পাঠানো হয়েছে${res.data.skipped ? `; ${bn(res.data.skipped)} জনকে পাঠানো যায়নি (Gmail-এর দৈনিক সীমা)` : ""}। আজ আরও ${bn(res.data.remaining)}টি ইমেইল পাঠানো যাবে।` });
-    else setMsg({ type: "err", text: res.message });
+    if (res.ok) {
+      const d = res.data;
+      setMailNext((o) => ({ ...o, [q.id]: d.nextFrom === null ? 0 : d.nextFrom }));
+      setMsg({
+        type: d.nextFrom === null ? "ok" : "err",
+        text: `${bn(d.sent)} জনকে ইমেইল পাঠানো হয়েছে${d.failed ? `, ${bn(d.failed)}টি ঠিকানায় যায়নি` : ""}।` + (d.nextFrom !== null ? ` সব অ্যাকাউন্টের আজকের সীমা শেষ — ${bn(d.total - d.nextFrom)} জন বাকি। ‘বাকি ইমেইল পাঠান’ চাপুন (নতুন রিলে যোগ করে বা পরদিন)।` : " সবার কাছে সম্পন্ন ✓"),
+      });
+    } else setMsg({ type: "err", text: res.message });
     load();
   }
 
@@ -153,7 +161,7 @@ export default function QuizzesTab({ call }) {
                 <div className="flex flex-wrap gap-1.5">
                   <Btn tone="ghost" onClick={() => edit(q)}>এডিট</Btn>
                   <Btn tone="gold" disabled={mailing === q.id || q.status !== "published"} onClick={() => sendMails(q)} title={q.status !== "published" ? "আগে প্রকাশ করুন" : ""}>
-                    {mailing === q.id ? "পাঠানো হচ্ছে…" : "✉ ইমেইল পাঠান"}
+                    {mailing === q.id ? "পাঠানো হচ্ছে…" : mailNext[q.id] ? "⏭ বাকি ইমেইল পাঠান" : "✉ ইমেইল পাঠান"}
                   </Btn>
                   <Btn tone="red" onClick={() => setDel(q)}>মুছুন</Btn>
                 </div>
