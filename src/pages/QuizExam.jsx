@@ -46,6 +46,10 @@ export default function QuizExam() {
   const syncing = useRef(false);
   const finished = useRef(false);
   const submittingRef = useRef(false);
+  const endsAtRef = useRef(0); // অ্যাডমিন সময় বাড়ালে সিঙ্কে নতুন সময় আসে
+  const annRef = useRef(0);
+  const [announce, setAnnounce] = useState([]);
+  const seenAnn = useRef(new Set()); // একই ঘোষণা দুবার না দেখানোর জন্য
 
   // ---------- তথ্য লোড ----------
   const loadInfo = useCallback(async () => {
@@ -85,6 +89,13 @@ export default function QuizExam() {
   // ---------- সিঙ্ক (প্রতি কয়েক সেকেন্ডে অ্যাডমিনের কাছে খবর) ----------
   const handleStatus = useCallback((res) => {
     if (!res) return;
+    if (res.data && res.data.status === "in_progress") {
+      if (res.data.endsAtMs) endsAtRef.current = res.data.endsAtMs;
+      if (typeof res.data.annNow === "number") annRef.current = res.data.annNow;
+      const fresh = (res.data.announcements || []).filter((x) => !seenAnn.current.has(x.id));
+      fresh.forEach((x) => seenAnn.current.add(x.id));
+      if (fresh.length) setAnnounce((a) => [...a, ...fresh]);
+    }
     if (res.code === "SUPERSEDED") {
       finished.current = true;
       setBlockMsg("এই পরীক্ষা অন্য একটি ডিভাইস/ট্যাবে চালু হয়েছে, তাই এখানে বন্ধ করা হলো।");
@@ -119,6 +130,7 @@ export default function QuizExam() {
         answers: answersRef.current,
         events: evs,
         currentIndex: idxRef.current,
+        annSince: annRef.current,
       });
       if (res.ok) handleStatus(res);
       else {
@@ -193,6 +205,10 @@ export default function QuizExam() {
       }
       const d = res.data;
       examRef.current = d;
+      endsAtRef.current = d.endsAtMs;
+      annRef.current = d.annNow || 0;
+      seenAnn.current = new Set((d.announcements || []).map((x) => x.id));
+      setAnnounce(d.announcements || []);
       answersRef.current = d.answers || {};
       idxRef.current = d.currentIndex || 0;
       tabRef.current = d.tabSwitches || 0;
@@ -257,7 +273,7 @@ export default function QuizExam() {
     const syncId = setInterval(syncNow, syncMs);
 
     const tickId = setInterval(() => {
-      const left = exam.endsAtMs - (Date.now() + offset);
+      const left = endsAtRef.current - (Date.now() + offset);
       setRemaining(left);
       if (left <= 0 && !finished.current && !submittingRef.current) submit("timeout");
     }, 250);
@@ -502,6 +518,18 @@ export default function QuizExam() {
         </Overlay>
       )}
 
+      {announce.length > 0 && !submitting && (
+        <Overlay>
+          <h3 className="bq-serif text-xl font-black text-[var(--color-ink)]">📢 আয়োজকদের ঘোষণা</h3>
+          <ul className="mt-3 space-y-2">
+            {announce.map((a, i) => (
+              <li key={a.id || i} className="rounded-lg bg-[var(--color-marigold)]/20 px-3 py-2 text-sm font-semibold">{a.message}</li>
+            ))}
+          </ul>
+          <button onClick={() => setAnnounce([])} className="mt-5 w-full rounded-xl bg-[var(--color-ink)] py-3 font-display font-bold text-white">বুঝেছি</button>
+        </Overlay>
+      )}
+
       {confirmOpen && (
         <Overlay>
           <h3 className="bq-serif text-2xl font-black text-[var(--color-ink)]">পরীক্ষা জমা দেবেন?</h3>
@@ -562,6 +590,40 @@ function EndScreen({ icon, tone, title, lines, onBack }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** পরীক্ষার আগে ডিভাইস-পরীক্ষা: ইন্টারনেট, ফুলস্ক্রিন, ঘড়ি */
+function SystemCheck({ offset }) {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  const skew = Math.round(Math.abs(offset) / 1000);
+  const items = [
+    [online, "ইন্টারনেট সংযোগ আছে", "ইন্টারনেট নেই — সংযোগ ঠিক করুন"],
+    [fsSupported(), "ফুলস্ক্রিন সমর্থিত", "এই ব্রাউজারে ফুলস্ক্রিন জোর করে চালানো যায় না (iPhone-এ সাধারণ) — পরীক্ষা তবুও দেওয়া যাবে, ট্যাব বদলালে সতর্কতা কাজ করবে। সম্ভব হলে কম্পিউটার/Android ব্যবহার করুন"],
+    [skew < 10, "ডিভাইসের ঘড়ি ঠিক আছে", `ডিভাইসের ঘড়ি প্রায় ${bn(skew)} সেকেন্ড ভুল — সমস্যা নেই, পরীক্ষার সময় সার্ভারের ঘড়িতে গোনা হয়; তবে কাউন্টডাউন সার্ভারের সময়ে চলবে`],
+  ];
+  return (
+    <section className="mt-6 rounded-2xl border-2 border-[var(--color-paper-line)] bg-white p-4">
+      <h2 className="font-display text-sm font-bold text-[var(--color-ink)]">আপনার ডিভাইস প্রস্তুত তো?</h2>
+      <ul className="mt-2 space-y-1.5 text-sm">
+        {items.map(([ok, good, bad], i) => (
+          <li key={i} className={`flex gap-2 ${ok ? "text-[var(--color-greenpen)]" : "text-[var(--color-marigold-dark)]"}`}>
+            <span className="font-bold">{ok ? "✓" : "⚠"}</span>
+            <span>{ok ? good : bad}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -627,6 +689,8 @@ function InfoScreen({ info, error, offset, agree, setAgree, starting, onStart, o
             <p className="mt-3 text-xs opacity-80">নিচের নিয়মগুলো মনোযোগ দিয়ে পড়ে নিন। কাউন্টডাউন শেষ হলে ‘পরীক্ষা শুরু করুন’ চালু হবে।</p>
           </div>
         )}
+
+        <SystemCheck offset={offset} />
 
         <section className="mt-6 rounded-2xl border-2 border-[var(--color-ink)] bg-white p-5">
           <h2 className="bq-serif text-xl font-black text-[var(--color-redpen)]">পরীক্ষার নিয়মাবলি</h2>

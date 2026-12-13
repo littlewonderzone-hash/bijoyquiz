@@ -6,6 +6,7 @@ import QuizzesTab from "./QuizzesTab";
 import MonitorTab from "./MonitorTab";
 import ResultsTab from "./ResultsTab";
 import EmailTab from "./EmailTab";
+import CertificatesTab from "./CertificatesTab";
 import SettingsTab from "./SettingsTab";
 
 const TABS = [
@@ -14,6 +15,7 @@ const TABS = [
   ["quiz", "🎯 কুইজ"],
   ["monitor", "📡 লাইভ মনিটর"],
   ["result", "🏆 ফলাফল"],
+  ["cert", "🏅 সনদপত্র"],
   ["email", "✉ ইমেইল"],
   ["settings", "⚙ নোটিশ ও সেটিংস"],
 ];
@@ -86,6 +88,7 @@ export default function AdminDashboard() {
         {tab === "quiz" && <QuizzesTab call={call} />}
         {tab === "monitor" && <MonitorTab call={call} />}
         {tab === "result" && <ResultsTab call={call} />}
+        {tab === "cert" && <CertificatesTab call={call} />}
         {tab === "email" && <EmailTab call={call} />}
         {tab === "settings" && <SettingsTab call={call} />}
       </main>

@@ -18,6 +18,8 @@ export default function SettingsTab({ call }) {
   const [na, setNa] = useState({ username: "", password: "" });
   const [adMsg, setAdMsg] = useState(null);
   const [showNa, setShowNa] = useState(true);
+  const [audit, setAudit] = useState(null);
+  const [bk, setBk] = useState(null); // { busy, msg }
 
   const load = useCallback(async () => {
     const [a, b, c, d, e] = await Promise.all([
@@ -28,6 +30,7 @@ export default function SettingsTab({ call }) {
       call((t) => api.adminListAdmins(t)),
     ]);
     if (e.ok) setAdmins(e.data);
+    call((t) => api.adminAuditLog(t)).then((r) => r.ok && setAudit(r.data));
     if (a.ok) setS({ regFee: a.data.regFee, bkashNumber: a.data.bkashNumber, siteUrl: a.data.siteUrl || "", maintenanceMode: !!a.data.maintenanceMode, syncSeconds: a.data.syncSeconds || 5 });
     if (b.ok) setNotices(b.data);
     if (c.ok) setContacts(c.data);
@@ -53,6 +56,12 @@ export default function SettingsTab({ call }) {
       setNewNotice("");
       load();
     }
+  }
+
+  async function backupNow() {
+    setBk({ busy: true });
+    const res = await call((t) => api.adminBackupNow(t));
+    setBk(res.ok ? { msg: { type: "ok", text: `ব্যাকআপ তৈরি হয়েছে: ${res.data.name} (Google Drive → ‘Bijoy Quiz Backups’ ফোল্ডার; শেষ ১০টি রাখা হয়)।` }, url: res.data.url } : { msg: { type: "err", text: res.message } });
   }
 
   async function addAdmin() {
@@ -210,6 +219,41 @@ export default function SettingsTab({ call }) {
           <Btn tone="ink" className="mt-2" onClick={changePw}>পাসওয়ার্ড বদলান</Btn>
         </section>
       </div>
+
+      <section className="rounded-2xl border-2 border-[var(--color-ink)]/25 bg-white p-4 lg:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="bq-serif text-lg font-black text-[var(--color-ink)]">💾 ডেটা ব্যাকআপ</h3>
+          <Btn tone="gold" disabled={bk?.busy} onClick={backupNow}>{bk?.busy ? "ব্যাকআপ হচ্ছে…" : "এখনই ব্যাকআপ নিন"}</Btn>
+        </div>
+        <p className="mt-1 text-xs text-[var(--color-text)]/65">প্রতি রাত ৩টায় পুরো Google Sheet-এর একটা কপি নিজে নিজেই Drive-এ জমা হয় (শেষ ১০টি থাকে)। বড় কোনো কাজের আগে হাতেও নিতে পারেন।</p>
+        {bk?.msg && (
+          <div className="mt-2">
+            <Msg msg={bk.msg} />
+            {bk.url && <a href={bk.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs font-bold text-[var(--color-bluepen)] underline">ব্যাকআপ ফাইল খুলুন</a>}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border-2 border-[var(--color-ink)]/25 bg-white p-4 lg:col-span-2">
+        <h3 className="bq-serif text-lg font-black text-[var(--color-ink)]">🧾 অডিট লগ (কোন অ্যাডমিন কী করেছেন — শেষ ১৫০টি)</h3>
+        <div className="mt-2 max-h-72 overflow-auto rounded-lg border border-[var(--color-paper-line)]">
+          <table className="bq-table w-full">
+            <thead><tr><th>সময়</th><th>অ্যাডমিন</th><th>কাজ</th><th>বিস্তারিত</th></tr></thead>
+            <tbody>
+              {(audit || []).map((a, i) => (
+                <tr key={i}>
+                  <td>{fmtDateTime(a.time)}</td>
+                  <td className="font-semibold">{a.admin}</td>
+                  <td>{a.action}</td>
+                  <td className="max-w-[26rem] truncate" title={a.detail}>{a.detail}</td>
+                </tr>
+              ))}
+              {audit && audit.length === 0 && <tr><td colSpan={4} className="!py-6 text-center text-[var(--color-text)]/55">এখনো কিছু নেই।</td></tr>}
+              {!audit && <tr><td colSpan={4} className="!py-6 text-center text-[var(--color-text)]/55">লোড হচ্ছে…</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

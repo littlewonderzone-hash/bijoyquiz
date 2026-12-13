@@ -6,11 +6,11 @@ import Countdown from "../components/Countdown";
 import MemorialArt from "../components/MemorialArt";
 
 const RIBBON = [
-  "৫৫তম মহান বিজয় দিবস — ১৬ ডিসেম্বর",
+  "৫৫তম মহান বিজয় দিবস-১৬ ডিসেম্বর",
   "৩০ লক্ষ শহীদের স্মরণে",
   "বিজয় কুইজ-২০২৬",
   "সকল শ্রেণির শিক্ষার্থীদের জন্য",
-  "সর্বোচ্চ নম্বর, সর্বনিম্ন সময় — বিজয়ী সেই",
+  "সর্বোচ্চ নম্বর, সর্বনিম্ন সময়-বিজয়ী সেই",
   "অগ্রদূত-এর আয়োজনে",
 ];
 
@@ -20,6 +20,7 @@ const FEATURES = [
   { glyph: "⏱", title: "ফলাফল ঘোষণা", text: "সর্বনিম্ন সময়ে সর্বোচ্চ স্কোরধারী হবে বিজয়ী।", accent: "var(--color-marigold-dark)", bg: "৩" },
   { glyph: "🛡", title: "নকলমুক্ত পরীক্ষা ব্যবস্থা", text: "সার্বক্ষণিক নজরদারি নিশ্চিত করা হবে", accent: "var(--color-greenpen)", bg: "৪" },
 ];
+
 
 const STEPS = [
   { t: "নিবন্ধন করুন", d: "নাম, শ্রেণি, প্রতিষ্ঠান ও যোগাযোগের তথ্য দিন।" },
@@ -78,7 +79,7 @@ export default function Home() {
               বিজয় <span className="text-[var(--color-marigold)]">কুইজ</span>-২০২৬
             </h1>
             <p className="mt-4 max-w-md text-base leading-relaxed text-[var(--color-paper)]/85">
-              মহান বিজয় দিবসের গৌরবে অগ্রদূত আয়োজিত অনলাইন লাইভ কুইজ। প্রথম থেকে দ্বাদশ শ্রেণির সকল শিক্ষার্থী অংশ নিতে পারবে —
+              মহান বিজয় দিবসের গৌরবে অগ্রদূত আয়োজিত অনলাইন লাইভ কুইজ। সকল শ্রেণির সকল শিক্ষার্থী অংশ নিতে পারবে —
               নিবন্ধন ফি মাত্র <b className="text-[var(--color-marigold)]">৳{bn(fee)}</b>।
             </p>
 
@@ -98,7 +99,7 @@ export default function Home() {
             </div>
 
             <div className="mt-7 flex flex-wrap gap-2 text-xs font-semibold">
-              {["প্রথম – দ্বাদশ শ্রেণি", `ফি ৳${bn(fee)}`, "শুধু MCQ", "লাইভ ও র‍্যান্ডম"].map((c) => (
+              {["সকল শ্রেণি", `ফি ৳${bn(fee)}`, "শুধু MCQ", "লাইভ ও র‍্যান্ডম"].map((c) => (
                 <span key={c} className="rounded-full border border-[var(--color-paper)]/30 bg-white/10 px-3 py-1">
                   {c}
                 </span>

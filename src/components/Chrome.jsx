@@ -51,6 +51,7 @@ export function Footer() {
         <div className="mt-3 flex justify-center gap-4 text-sm">
           <Link to="/contact" className="font-semibold text-[var(--color-marigold)] hover:underline">যোগাযোগ</Link>
           <Link to="/status" className="font-semibold text-[var(--color-marigold)] hover:underline">নিবন্ধন স্ট্যাটাস</Link>
+          <Link to="/verify" className="font-semibold text-[var(--color-marigold)] hover:underline">সনদ যাচাই</Link>
         </div>
         <p className="mt-3 text-xs opacity-70">© ২০২৬ অগ্রদূত। সর্বস্বত্ব সংরক্ষিত।</p>
       </div>

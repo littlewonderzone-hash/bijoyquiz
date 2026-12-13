@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { bn, fmtDateTime } from "../lib/format";
 import Countdown, { useCountdown } from "../components/Countdown";
 import Loader from "../components/Loader";
 import FloatingContact from "../components/FloatingContact";
+
+const CertPreview = lazy(() => import("../components/CertPreview")); // সনদ আঁকার কোড শুধু দরকারে লোড হয়
 
 const STATUS = {
   pending: { text: "পেন্ডিং", cls: "bg-[var(--color-marigold)]/25 text-[var(--color-marigold-dark)]" },
@@ -18,6 +20,9 @@ export default function StudentPortal() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [offset, setOffset] = useState(0);
+  const [certView, setCertView] = useState(null); // { payload, item }
+  const [certBusy, setCertBusy] = useState("");
+  const [certErr, setCertErr] = useState("");
 
   const logout = useCallback(() => {
     localStorage.removeItem("bijoyq_student_token");
@@ -50,6 +55,31 @@ export default function StudentPortal() {
     const id = setInterval(load, 20000);
     return () => clearInterval(id);
   }, [token, navigate, load]);
+
+  async function openCert(quizId, kind, mode) {
+    const key = quizId + kind + mode;
+    setCertBusy(key);
+    setCertErr("");
+    try {
+      const res = await api.studentCertificate(token, quizId, kind);
+      if (!res.ok) {
+        setCertErr(res.message || "সনদ আনা যায়নি।");
+        return;
+      }
+      const payload = res.data;
+      const item = payload.items[0];
+      if (mode === "view") {
+        setCertView({ payload, item });
+      } else {
+        const [{ certificatePdf, certFileName }, { downloadBlob }] = await Promise.all([import("../lib/certRender"), import("../lib/pdf")]);
+        downloadBlob(await certificatePdf(payload, [item]), certFileName(kind, item.name));
+      }
+    } catch {
+      setCertErr("সনদ তৈরি করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
+    } finally {
+      setCertBusy("");
+    }
+  }
 
   if (!token) return null;
 
@@ -111,6 +141,78 @@ export default function StudentPortal() {
               </section>
             )}
 
+            {/* আমার ফলাফল — শুধু অ্যাডমিন প্রকাশ করলে, আর শুধু নিজের */}
+            {data.results?.length > 0 && (
+              <section className="mt-6">
+                <h2 className="bq-serif text-xl font-black text-[var(--color-ink)]">📊 আমার ফলাফল</h2>
+                <div className="mt-3 space-y-4">
+                  {data.results.map((r) => (
+                    <article key={r.quizId} className="overflow-hidden rounded-2xl border-2 border-[var(--color-ink)] bg-white shadow-[6px_6px_0_var(--color-marigold)]">
+                      <div className="bg-[var(--color-ink)] px-5 py-3 text-[var(--color-paper)]">
+                        <p className="text-xs font-semibold text-[var(--color-marigold)]">{fmtDateTime(r.startAt)}</p>
+                        <h3 className="bq-serif text-lg font-black">{r.title}</h3>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-5 p-5">
+                        <div className="grid h-28 w-28 place-items-center rounded-full border-4 border-[var(--color-marigold)] bg-[var(--color-redpen)] text-center text-white shadow-[0_0_0_5px_var(--color-ink)]">
+                          <div>
+                            <div className="bq-serif text-3xl font-black leading-none">{bn(r.score)}</div>
+                            <div className="mt-1 text-xs font-semibold opacity-90">/ {bn(r.total)} নম্বর</div>
+                          </div>
+                        </div>
+                        <div className="min-w-[10rem] flex-1">
+                          <p className="font-display text-sm font-bold text-[var(--color-ink)]">আপনার প্রাপ্ত নম্বর</p>
+                          <div className="mt-2 flex flex-wrap gap-2 text-xs font-bold">
+                            <span className="rounded-full bg-[var(--color-greenpen)]/15 px-3 py-1 text-[var(--color-greenpen)]">সঠিক {bn(r.correct)}টি</span>
+                            <span className="rounded-full bg-[var(--color-redpen)]/15 px-3 py-1 text-[var(--color-redpen)]">ভুল {bn(r.wrong)}টি</span>
+                            <span className="rounded-full bg-[var(--color-text)]/10 px-3 py-1 text-[var(--color-text)]/70">উত্তর দেননি {bn(r.unanswered)}টি</span>
+                          </div>
+                          {r.negative && <p className="mt-2 text-xs text-[var(--color-text)]/60">নেগেটিভ মার্কিং ছিল: প্রতি ভুল উত্তরে প্রশ্নের নম্বরের {bn(r.negativePct)}% কাটা গেছে।</p>}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-[var(--color-text)]/55">এখানে শুধু আপনার নিজের নম্বর দেখা যায় — অন্য কারও নম্বর নয়।</p>
+              </section>
+            )}
+
+            {/* আমার সনদপত্র */}
+            {data.certs?.length > 0 && (
+              <section className="mt-6">
+                <h2 className="bq-serif text-xl font-black text-[var(--color-ink)]">🎓 আমার সনদপত্র</h2>
+                {certErr && <p className="mt-2 rounded-lg bg-[var(--color-redpen)]/10 px-3 py-2 text-sm font-semibold text-[var(--color-redpen)]">{certErr}</p>}
+                <div className="mt-3 space-y-4">
+                  {data.certs.map((c) => (
+                    <article key={c.quizId} className="overflow-hidden rounded-2xl border-2 border-[var(--color-marigold)] bg-white shadow-[6px_6px_0_var(--color-ink)]">
+                      <div className="bg-gradient-to-r from-[var(--color-ink)] to-[#0b7a57] px-5 py-3 text-[var(--color-paper)]">
+                        <p className="text-xs font-semibold text-[var(--color-marigold)]">{fmtDateTime(c.startAt)}</p>
+                        <h3 className="bq-serif text-lg font-black">{c.title}</h3>
+                      </div>
+                      <div className="grid gap-3 p-4 sm:grid-cols-2">
+                        {[
+                          ["participation", "🏅 অংশগ্রহণ সনদ", "এই কুইজে অংশগ্রহণের স্বীকৃতি", false],
+                          ...(c.winnerRank ? [["winner", `🏆 সম্মাননা সনদ — ${bn(c.winnerRank)} স্থান`, "অভিনন্দন! আপনি বিজয়ীদের একজন", true]] : []),
+                        ].map(([kind, title, sub, win]) => (
+                          <div key={kind} className={`rounded-xl border-2 p-3 ${win ? "border-[var(--color-redpen)] bg-[var(--color-redpen)]/5" : "border-[var(--color-ink)]/25 bg-[var(--color-paper)]"}`}>
+                            <p className="font-display text-sm font-extrabold text-[var(--color-ink)]">{title}</p>
+                            <p className="text-xs text-[var(--color-text)]/65">{sub}</p>
+                            <div className="mt-2 flex gap-2">
+                              <button disabled={!!certBusy} onClick={() => openCert(c.quizId, kind, "view")} className="flex-1 rounded-lg border-2 border-[var(--color-ink)] bg-white px-2 py-1.5 font-display text-sm font-bold text-[var(--color-ink)] disabled:opacity-50">
+                                {certBusy === c.quizId + kind + "view" ? "…" : "👁 দেখুন"}
+                              </button>
+                              <button disabled={!!certBusy} onClick={() => openCert(c.quizId, kind, "pdf")} className="flex-1 rounded-lg bg-[var(--color-redpen)] px-2 py-1.5 font-display text-sm font-bold text-white disabled:opacity-50">
+                                {certBusy === c.quizId + kind + "pdf" ? "তৈরি হচ্ছে…" : "⬇ PDF"}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* লাইভ কুইজ */}
             <h2 className="bq-serif mt-9 text-xl font-black text-[var(--color-ink)]">লাইভ কুইজ</h2>
             <div className="mt-3 space-y-5">
@@ -128,6 +230,12 @@ export default function StudentPortal() {
           </>
         )}
       </main>
+
+      {certView && (
+        <Suspense fallback={null}>
+          <CertPreview payload={certView.payload} item={certView.item} onClose={() => setCertView(null)} />
+        </Suspense>
+      )}
 
       <FloatingContact studentName={data?.profile?.name} />
     </div>

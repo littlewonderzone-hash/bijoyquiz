@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { bn } from "../lib/format";
@@ -30,6 +30,8 @@ export default function Register() {
   const [done, setDone] = useState(false);
   const [bkashCopied, setBkashCopied] = useState(false);
   const [settings, setSettings] = useState(null);
+  const [hp, setHp] = useState(""); // হানিপট: মানুষ এটা দেখে না, বট ভরে ফেলে
+  const openedAt = useRef(Date.now());
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -92,7 +94,7 @@ export default function Register() {
     setSubmitting(true);
     try {
       const { password2, ...payload } = form; // eslint-disable-line no-unused-vars
-      const res = await api.register(payload);
+      const res = await api.register({ ...payload, hp, t: Date.now() - openedAt.current });
       if (res.ok) {
         setDone(true);
       } else {
@@ -128,6 +130,16 @@ export default function Register() {
 
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
+      <input
+        type="text"
+        name="website"
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        value={hp}
+        onChange={(e) => setHp(e.target.value)}
+        style={{ position: "absolute", left: "-9999px", width: 1, height: 1, opacity: 0 }}
+      />
       <h1 className="bq-serif text-3xl font-black text-[var(--color-ink)]">নিবন্ধন ফর্ম</h1>
       <p className="mt-1 text-sm text-[var(--color-text)]/70">
         ধাপ {bn(step)} / ২ — {step === 1 ? "শিক্ষার্থীর তথ্য" : "ফি পরিশোধ"}

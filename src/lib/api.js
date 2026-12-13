@@ -76,6 +76,24 @@ export const api = {
 
   adminSendBulkEmail: (token, payload) => callApi("adminSendBulkEmail", { token, ...payload }),
 
+  adminListSignatories: (token) => callApi("adminListSignatories", { token }),
+  adminSaveSignatory: (token, payload) => callApi("adminSaveSignatory", { token, ...payload }),
+  adminDeleteSignatory: (token, id) => callApi("adminDeleteSignatory", { token, id }),
+  adminSaveCertConfig: (token, payload) => callApi("adminSaveCertConfig", { token, ...payload }),
+  adminCertificateBatch: (token, payload) => callApi("adminCertificateBatch", { token, ...payload }),
+  adminPublishResult: (token, payload) => callApi("adminPublishResult", { token, ...payload }),
+  adminSendResultEmails: (token, quizId, from) => callApi("adminSendResultEmails", { token, quizId, from }),
+  adminGetCertText: (token) => callApi("adminGetCertText", { token }),
+  adminSaveCertText: (token, texts) => callApi("adminSaveCertText", { token, texts }),
+  adminSendCertEmails: (token, quizId, from) => callApi("adminSendCertEmails", { token, quizId, from }),
+  studentCertificate: (token, quizId, kind) => callApi("studentCertificate", { token, quizId, kind }),
+  verifyCertificate: (code) => callApi("verifyCertificate", { code }),
+
+  adminAnnounce: (token, quizId, message) => callApi("adminAnnounce", { token, quizId, message }),
+  adminExtendTime: (token, payload) => callApi("adminExtendTime", { token, ...payload }),
+  adminAuditLog: (token) => callApi("adminAuditLog", { token }),
+  adminBackupNow: (token) => callApi("adminBackupNow", { token }),
+
   adminMonitor: (token, quizId) => callApi("adminMonitor", { token, quizId }),
   adminAttemptDetail: (token, attemptId) => callApi("adminAttemptDetail", { token, attemptId }),
   adminCancelAttempt: (token, attemptId, reason) => callApi("adminCancelAttempt", { token, attemptId, reason }),

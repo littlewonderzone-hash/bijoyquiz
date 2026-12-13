@@ -39,6 +39,22 @@ export default function RegistrationsTab({ call }) {
     return c;
   }, [rows]);
 
+  const stats = useMemo(() => {
+    const by = (key) => {
+      const m = {};
+      (rows || []).forEach((r) => { const k = r[key] || "—"; m[k] = (m[k] || 0) + 1; });
+      return Object.entries(m).sort((a, b) => b[1] - a[1]);
+    };
+    const day = (iso) => new Date(new Date(iso).getTime() + 6 * 3600000).toISOString().slice(0, 10);
+    const today = day(new Date().toISOString());
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86400000 + 6 * 3600000).toISOString().slice(0, 10);
+      days.push([d, (rows || []).filter((r) => day(r.createdAt) === d).length]);
+    }
+    return { byClass: by("className"), byDiv: by("division"), days, today: (rows || []).filter((r) => day(r.createdAt) === today).length };
+  }, [rows]);
+
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (rows || [])
@@ -70,6 +86,37 @@ export default function RegistrationsTab({ call }) {
 
   return (
     <div>
+      {rows && rows.length > 0 && (
+        <div className="mb-4 grid gap-3 lg:grid-cols-3">
+          {[["শ্রেণি অনুযায়ী", stats.byClass], ["বিভাগ অনুযায়ী", stats.byDiv]].map(([title, list]) => (
+            <div key={title} className="rounded-xl border-2 border-[var(--color-ink)]/20 bg-white p-3">
+              <p className="font-display text-sm font-bold text-[var(--color-ink)]">{title}</p>
+              <div className="mt-1.5 max-h-36 space-y-1 overflow-auto pr-1">
+                {list.map(([k, n]) => (
+                  <div key={k} className="flex items-center gap-2 text-xs">
+                    <span className="w-20 shrink-0 truncate font-semibold">{k}</span>
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--color-paper-line)]"><div className="h-full bg-[var(--color-ink)]" style={{ width: `${(n / list[0][1]) * 100}%` }} /></div>
+                    <b className="w-8 text-right">{bn(n)}</b>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="rounded-xl border-2 border-[var(--color-ink)]/20 bg-white p-3">
+            <p className="font-display text-sm font-bold text-[var(--color-ink)]">শেষ ৭ দিনের নিবন্ধন <span className="font-normal text-[var(--color-text)]/60">(আজ {bn(stats.today)})</span></p>
+            <div className="mt-2 flex h-24 items-end gap-1.5">
+              {stats.days.map(([d, n]) => (
+                <div key={d} className="flex flex-1 flex-col items-center justify-end gap-0.5">
+                  <b className="text-[0.65rem]">{bn(n)}</b>
+                  <div className="w-full rounded-t bg-[var(--color-redpen)]" style={{ height: `${Math.max(4, (n / Math.max(1, ...stats.days.map((x) => x[1]))) * 64)}px` }} />
+                  <span className="text-[0.6rem] text-[var(--color-text)]/60">{bn(d.slice(8))}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         {[["all", "সব"], ["pending", "পেন্ডিং"], ["confirmed", "কনফার্মড"], ["rejected", "রিজেক্টেড"]].map(([k, l]) => (
           <button key={k} onClick={() => setFilter(k)} className={`rounded-full border-2 px-3 py-1 font-display text-sm font-bold ${filter === k ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-white" : "border-[var(--color-ink)]/30 bg-white text-[var(--color-ink)]"}`}>

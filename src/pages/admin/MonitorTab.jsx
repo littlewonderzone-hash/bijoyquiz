@@ -21,6 +21,7 @@ const EVENT_LABEL = {
   rightclick: "রাইট-ক্লিক",
   keyblock: "নিষিদ্ধ কি-শর্টকাট",
   resume: "পরীক্ষায় পুনঃপ্রবেশ",
+  extended: "অ্যাডমিন সময় বাড়িয়েছেন",
   takeover: "অন্য ডিভাইস থেকে পুনঃপ্রবেশ",
 };
 
@@ -64,6 +65,9 @@ export default function MonitorTab({ call }) {
   const [auto, setAuto] = useState(true);
   const [showNot, setShowNot] = useState(false);
   const [tick, setTick] = useState(0);
+  const [ann, setAnn] = useState("");
+  const [annBusy, setAnnBusy] = useState(false);
+  const [ext, setExt] = useState(null); // { row|null, minutes }
   const inflight = useRef(false);
 
   const load = useCallback(async () => {
@@ -110,6 +114,26 @@ export default function MonitorTab({ call }) {
     } else setMsg({ type: "err", text: res.message });
   }
 
+  async function sendAnn() {
+    setAnnBusy(true);
+    const res = await call((t) => api.adminAnnounce(t, quizId, ann));
+    setAnnBusy(false);
+    if (res.ok) {
+      setAnn("");
+      setMsg({ type: "ok", text: "ঘোষণা পাঠানো হয়েছে — পরীক্ষার্থীরা পরের সিঙ্কেই (কয়েক সেকেন্ডে) পর্দায় দেখবে।" });
+    } else setMsg({ type: "err", text: res.message });
+  }
+
+  async function doExtend() {
+    const e = ext;
+    const res = await call((t) => api.adminExtendTime(t, e.row ? { attemptId: e.row.id, minutes: e.minutes } : { quizId, minutes: e.minutes }));
+    setExt(null);
+    if (res.ok) {
+      setMsg({ type: "ok", text: e.row ? `${e.row.name}-এর সময় ${bn(e.minutes)} মিনিট বাড়ানো হয়েছে।` : `${bn(res.data.count)} জন চলমান পরীক্ষার্থীর সময় ${bn(e.minutes)} মিনিট বাড়ানো হয়েছে।` });
+      load();
+    } else setMsg({ type: "err", text: res.message });
+  }
+
   async function doReset(r) {
     const res = await call((t) => api.adminResetAttempt(t, r.id));
     if (res.ok) {
@@ -134,9 +158,18 @@ export default function MonitorTab({ call }) {
           <input type="checkbox" className="h-4 w-4 accent-[var(--color-ink)]" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> স্বয়ংক্রিয় রিফ্রেশ (৫ সেকেন্ড)
         </label>
         <Btn tone="ghost" onClick={load}>↻ এখনই</Btn>
+        {quizId && <Btn tone="gold" onClick={() => setExt({ row: null, minutes: 5 })}>⏱ সবার সময় বাড়ান</Btn>}
         {data && <span className="text-xs text-[var(--color-text)]/60">সর্বশেষ আপডেট: {fmtTime(data.serverNow)}</span>}
       </div>
       <div className="mt-2"><Msg msg={msg || (error ? { type: "err", text: error } : null)} /></div>
+
+      {quizId && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border-2 border-[var(--color-marigold)] bg-[var(--color-marigold)]/10 p-2.5">
+          <span className="font-display text-sm font-bold text-[var(--color-ink)]">📢 লাইভ ঘোষণা</span>
+          <input className="input !w-auto min-w-[14rem] flex-1 !py-1.5" maxLength={300} value={ann} onChange={(e) => setAnn(e.target.value)} placeholder="চলমান সব পরীক্ষার্থীর পর্দায় দেখাবে, যেমনঃ সার্ভারে সমস্যা ছিল — সবাইকে ১০ মিনিট বাড়তি দেওয়া হলো" />
+          <Btn tone="red" disabled={annBusy || !ann.trim()} onClick={sendAnn}>{annBusy ? "পাঠানো হচ্ছে…" : "সবাইকে জানান"}</Btn>
+        </div>
+      )}
 
       {!data && quizId && !error && <Loader />}
 
@@ -212,11 +245,13 @@ export default function MonitorTab({ call }) {
                         {r.devtools ? `ডেভটুল ${bn(r.devtools)} ` : ""}
                         {r.copy ? `কপি ${bn(r.copy)} ` : ""}
                         {r.rightclick ? `রাইট-ক্লিক ${bn(r.rightclick)} ` : ""}
-                        {r.resumes ? `পুনঃপ্রবেশ ${bn(r.resumes)}` : ""}
+                        {r.resumes ? `পুনঃপ্রবেশ ${bn(r.resumes)} ` : ""}
+                        {r.pace?.fast ? <span className="font-bold text-[var(--color-redpen)]" title="অস্বাভাবিক দ্রুত উত্তর">⚡ দ্রুত (গড় {bn(r.pace.avgSec)} সে.)</span> : null}
                       </td>
                       <td>
                         <div className="flex gap-1">
                           <Btn tone="ghost" onClick={() => openDetail(r)}>বিস্তারিত</Btn>
+                          {r.status === "in_progress" && <Btn tone="gold" onClick={() => setExt({ row: r, minutes: 5 })}>+সময়</Btn>}
                           {r.status === "in_progress" && <Btn tone="red" onClick={() => { setCancelFor(r); setReason(""); }}>বাতিল</Btn>}
                           {["cancelled", "auto_submitted"].includes(r.status) && <Btn tone="gold" onClick={() => doReset(r)}>রিসেট</Btn>}
                         </div>
@@ -238,6 +273,22 @@ export default function MonitorTab({ call }) {
           <div className="mt-3 flex justify-end gap-2">
             <Btn tone="ghost" onClick={() => setCancelFor(null)}>না</Btn>
             <Btn tone="red" onClick={doCancel}>পরীক্ষা বাতিল করুন</Btn>
+          </div>
+        </Modal>
+      )}
+
+      {ext && (
+        <Modal title={ext.row ? `${ext.row.name} — সময় বাড়ান` : "সব চলমান পরীক্ষার্থীর সময় বাড়ান"} onClose={() => setExt(null)}>
+          <p className="text-sm">{ext.row ? "শুধু এই একজনের পরীক্ষার সময় বাড়বে।" : "এখন যারা পরীক্ষা দিচ্ছে তাদের সবার সময় বাড়বে (যারা পরে ঢুকবে তারা প্রভাবিত হবে না)।"} নতুন সময় পরীক্ষার্থীর পর্দায় কয়েক সেকেন্ডের মধ্যে আপডেট হয়।</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {[2, 5, 10, 15, 30].map((m) => (
+              <button key={m} onClick={() => setExt({ ...ext, minutes: m })} className={`rounded-full border-2 px-3 py-1 font-display text-sm font-bold ${ext.minutes === m ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-white" : "border-[var(--color-ink)]/30"}`}>+{bn(m)} মি.</button>
+            ))}
+            <input type="number" min="1" max="120" className="input !w-24 !py-1.5" value={ext.minutes} onChange={(e) => setExt({ ...ext, minutes: +e.target.value })} />
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <Btn tone="ghost" onClick={() => setExt(null)}>বাতিল</Btn>
+            <Btn tone="red" disabled={!(ext.minutes >= 1 && ext.minutes <= 120)} onClick={doExtend}>সময় বাড়ান</Btn>
           </div>
         </Modal>
       )}
@@ -265,6 +316,7 @@ export function AttemptDetail({ detail, onClose }) {
                 <Badge tone="gray">বাকি {bn(detail.summary.unanswered)}</Badge>
                 <Badge tone="gold">নম্বর {bn(detail.summary.score)}</Badge>
                 {detail.summary.timeMs ? <Badge tone="blue">সময় {fmtDuration(detail.summary.timeMs)}</Badge> : null}
+                {detail.summary.avgSec ? <Badge tone={detail.summary.fast ? "red" : "gray"}>{detail.summary.fast ? "⚡ " : ""}গড় {bn(detail.summary.avgSec)} সে./প্রশ্ন</Badge> : null}
               </>
             )}
           </div>

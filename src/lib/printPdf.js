@@ -61,19 +61,37 @@ export function printResultsPdf({ quiz, rows, logoUrl }) {
     <tbody>${body}</tbody>
   </table>
   <div class="foot">তৈরির সময়: ${esc(fmtDateTime(new Date().toISOString()))} · ⚠ = সন্দেহজনক কার্যকলাপ রেকর্ড আছে</div>
-  <script>
-    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function(){ setTimeout(function(){ window.print(); }, 400); });
-  </script>
   </body></html>`);
   w.document.close();
+  printWhenReady(w);
+}
+
+/** নতুন উইন্ডোর ফন্ট লোড হলে প্রিন্ট ডায়ালগ খোলে (পেজে ইনলাইন স্ক্রিপ্ট রাখা হয় না — নিরাপত্তা-হেডারের (CSP) কারণে) */
+function printWhenReady(w) {
+  const go = () => {
+    try {
+      w.focus();
+      w.print();
+    } catch (e) {
+      /* ignore */
+    }
+  };
+  setTimeout(() => {
+    const fr = w.document.fonts && w.document.fonts.ready;
+    if (fr) fr.then(() => setTimeout(go, 200)).catch(go);
+    else go();
+  }, 1200);
 }
 
 /** Excel-এ খুললেও নম্বরের শুরুর ০ না হারানোর জন্য ="017…" আকারে লেখা */
 export const csvText = (v) => (v ? `="${String(v).replace(/"/g, "")}"` : "");
 
+// ব্যবহারকারীর লেখা "=…", "+…", "-…", "@…" দিয়ে শুরু হলে Excel সেটাকে সূত্র হিসেবে চালাতে পারে (CSV injection) — তাই আগে ' বসিয়ে নিরাপদ করা হয়
+const csvSafe = (c) => (typeof c === "string" && /^[=+\-@\t\r]/.test(c) ? "'" + c : c);
+
 export function downloadCsv(filename, rows) {
   const csv = rows
-    .map((r) => r.map((c) => (typeof c === "string" && c.startsWith('="') ? c : `"${String(c ?? "").replace(/"/g, '""')}"`)).join(","))
+    .map((r) => r.map((c) => (typeof c === "string" && c.startsWith('="') ? c : `"${String(csvSafe(c) ?? "").replace(/"/g, '""')}"`)).join(","))
     .join("\r\n");
   const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");

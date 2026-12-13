@@ -12,12 +12,15 @@ const BASE_AUDIENCES = [
 
 // ইমেইলের লেখাকে প্রিভিউর জন্য HTML করা (সার্ভারের মতোই: লিংক ক্লিকযোগ্য, [লেখা](লিংক) সমর্থিত)
 function preview(text) {
+  const btn = (label, bg) => `<span style="display:inline-block;background:${bg};color:#fff;padding:8px 18px;border-radius:8px;font-weight:bold">${label}</span>`;
   const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return esc
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/g, (m, label, u1, u2) => {
       if (u1) return `<a style="color:#c8102e;font-weight:bold">${label}</a>`;
       return `<a style="color:#c8102e;font-weight:bold">${u2}</a>`;
     })
+    .replace(/\{login\}/g, btn("লগইন করুন", "#064b36"))
+    .replace(/\{register\}/g, btn("নিবন্ধন করুন", "#c8102e"))
     .replace(/\n/g, "<br>");
 }
 
@@ -97,10 +100,19 @@ export default function EmailTab({ call }) {
           </Field>
           <Field
             label="বার্তা"
-            hint="লিংক লিখলেই (https://…) ইমেইলে ক্লিকযোগ্য হবে। নাম বসাতে চাইলে {name} লিখুন। লেখার বদলে লিংক দিতে: [এখানে ক্লিক করুন](https://example.com)"
+            hint="লিংক লিখলেই (https://…) ইমেইলে ক্লিকযোগ্য হবে। {login} লিখলে সেখানে ‘লগইন করুন’ বাটন, {register} লিখলে ‘নিবন্ধন করুন’ বাটন, {name} লিখলে নাম বসবে। লেখার বদলে লিংক দিতে: [এখানে ক্লিক করুন](https://example.com)"
           >
-            <textarea className="input" rows={9} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={"আসসালামু আলাইকুম,\nআগামীকাল রাত ৮টায় কুইজ শুরু। লগইন করুন: https://your-site.netlify.app/student/login"} />
+            <textarea className="input" rows={9} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={"আসসালামু আলাইকুম,\nআগামীকাল রাত ৮টায় কুইজ শুরু। নিচের বাটনে চেপে লগইন করুন:\n{login}"} />
           </Field>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold text-[var(--color-ink)]">দ্রুত বসান:</span>
+            {[["{login}", "লগইন বাটন"], ["{register}", "নিবন্ধন বাটন"], ["{name}", "নাম"]].map(([tag, l]) => (
+              <button key={tag} type="button" onClick={() => setMessage((m) => m + (m && !m.endsWith("\n") && !m.endsWith(" ") ? " " : "") + tag)} className="rounded-full border-2 border-[var(--color-ink)]/30 bg-white px-2.5 py-0.5 font-bold text-[var(--color-ink)] hover:bg-[var(--color-ink)] hover:text-white">
+                {tag} <span className="font-normal opacity-70">({l})</span>
+              </button>
+            ))}
+          </div>
 
           <div className="rounded-xl bg-[var(--color-paper)] p-3">
             <p className="text-sm font-bold text-[var(--color-ink)]">আগে নিজেকে টেস্ট পাঠান</p>
