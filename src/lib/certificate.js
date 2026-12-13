@@ -680,7 +680,7 @@ export function drawCertificate(ctx, data, imgs) {
     laurel(ctx, W - 250, sealY + 6, 128);
     seal(ctx, W - 250, sealY, 92, RED, rankWord(data.rank), "স্থান", 3);
   } else {
-    seal(ctx, W - 250, sealY, 92, GREEN, "অংশগ্রহণ", 1);
+    seal(ctx, W - 250, sealY, 92, GREEN, "অংশগ্রহণ");
   }
   flag(ctx, 175, sealY - 62, 150);
   shapla(ctx, 222, sealY + 190, 62);
