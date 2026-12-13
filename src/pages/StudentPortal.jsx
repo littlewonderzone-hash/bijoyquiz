@@ -75,7 +75,7 @@ export default function StudentPortal() {
         downloadBlob(await certificatePdf(payload, [item]), certFileName(kind, item.name));
       }
     } catch {
-      setCertErr("সনদ তৈরি করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
+      setCertErr("সনদ তৈরি করা যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।");
     } finally {
       setCertBusy("");
     }

@@ -12,8 +12,9 @@ const GOLD_DARK = "#b9810f";
 const PAPER = "#fbf4e4";
 const INK = "#1b2a22";
 
-export const SERIF = '"Noto Serif Bengali", "Noto Serif", Georgia, serif';
-export const SANS = '"Noto Sans Bengali", "Hind Siliguri", system-ui, sans-serif';
+// সনদের সব লেখা Tiro Bangla-য় (তীক্ষ্ণ, হালকা ওজনের — গোল-গোল/মোটা নয়)। public/fonts/Nikosh.ttf দিলে সেটাই সবার আগে ব্যবহার হয়।
+export const SERIF = '"BQNikosh", "BQTiro", "Tiro Bangla", serif';
+export const SANS = SERIF; // সব লেখাতেই Tiro Bangla
 
 /** সনদের ডিফল্ট লেখা — অ্যাডমিন প্যানেল থেকে বদলানো যায়। {quiz} {rank} {name} {class} {institution} বসানো যায়; **মোটা** লেখা দুই তারা দিয়ে */
 export const DEFAULT_TEXTS = {
@@ -236,9 +237,9 @@ function seal(ctx, x, y, r, main, label, sub, stars) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#fffaf0";
-  ctx.font = `900 ${Math.round(r * 0.36)}px ${SERIF}`;
+  ctx.font = `400 ${Math.round(r * 0.4)}px ${SERIF}`;
   ctx.fillText(label, x, y + r * 0.08);
-  ctx.font = `700 ${Math.round(r * 0.2)}px ${SANS}`;
+  ctx.font = `400 ${Math.round(r * 0.21)}px ${SANS}`;
   ctx.fillStyle = "#f6d77a";
   ctx.fillText(sub, x, y + r * 0.48);
   ctx.textBaseline = "alphabetic";
@@ -288,7 +289,7 @@ function richParagraph(ctx, parts, cx, y, maxW, lineH, px) {
       .filter(Boolean)
       .forEach((w) => tokens.push({ w, bold: !!p.bold, color: p.color || INK }));
   });
-  const fontFor = (tk) => `${tk.bold ? 800 : 500} ${px}px ${tk.bold ? SERIF : SANS}`;
+  const fontFor = (tk) => `400 ${px}px ${tk.bold ? SERIF : SANS}`;
   const lines = [];
   let cur = [];
   let curW = 0;
@@ -494,7 +495,7 @@ function cornerRosette(ctx, x, y, sx, sy) {
 /* ---------------- মূল সনদ ---------------- */
 
 /**
- * data: { kind: "participation" | "winner", name, className, institution, quizTitle, dateText, rank, serial, verifyText, signers: [{name, designation}] }
+ * data: { kind: "participation" | "winner", name, className, institution, quizTitle, dateText, rank, serial, signers: [{name, designation}] }
  * imgs: { logo, signers: [Image|null, ...] }
  */
 export function drawCertificate(ctx, data, imgs) {
@@ -550,7 +551,7 @@ export function drawCertificate(ctx, data, imgs) {
   // "বিজয়" জলছাপ
   ctx.textAlign = "center";
   ctx.fillStyle = "rgba(6,75,54,0.03)";
-  setFont(ctx, 900, 440, SERIF);
+  setFont(ctx, 400, 440, SERIF);
   ctx.fillText("বিজয়", cx, H * 0.55 + 140);
 
   // স্মৃতিসৌধ (সূর্যের সামনে)
@@ -631,8 +632,7 @@ export function drawCertificate(ctx, data, imgs) {
 
   ctx.textAlign = "center";
   ctx.fillStyle = GREEN;
-  setFont(ctx, 900, 36, SERIF);
-  fitText(ctx, T.orgName, cx, 322, 900, 36, SERIF, 520, 22);
+  fitText(ctx, T.orgName, cx, 334, 400, 40, SERIF, 520, 22);
 
   /* ৪) শিরোনাম */
   ctx.save();
@@ -641,11 +641,11 @@ export function drawCertificate(ctx, data, imgs) {
   tg.addColorStop(0.5, "#d2142f");
   tg.addColorStop(1, "#8f0a20");
   ctx.fillStyle = tg;
-  setFont(ctx, 900, 98, SERIF);
+  setFont(ctx, 400, 108, SERIF);
   ctx.shadowColor = "rgba(185,129,15,0.65)";
   ctx.shadowOffsetX = 3;
   ctx.shadowOffsetY = 4;
-  fitText(ctx, winner ? T.titleWinner : T.titleParticipation, cx, 428, 900, 98, SERIF, 980, 48);
+  fitText(ctx, winner ? T.titleWinner : T.titleParticipation, cx, 428, 400, 108, SERIF, 980, 48);
   ctx.restore();
 
   // অলংকৃত রেখা
@@ -672,7 +672,7 @@ export function drawCertificate(ctx, data, imgs) {
   ctx.fillStyle = metal(ctx, cx - 26, 430, cx + 26, 486);
   ctx.fill();
 
-  ribbon(ctx, cx, 512, 700, 46, "#064b36", fillText(T.ribbon, data), `700 30px ${SANS}`, "#fff3c9");
+  ribbon(ctx, cx, 512, 700, 46, "#064b36", fillText(T.ribbon, data), `400 31px ${SANS}`, "#fff3c9");
 
   /* ৫) দুই পাশ: পতাকা + সিল */
   const sealY = 640;
@@ -688,14 +688,13 @@ export function drawCertificate(ctx, data, imgs) {
   /* ৬) প্রাপকের তথ্য */
   ctx.textAlign = "center";
   ctx.fillStyle = "#3b4a42";
-  setFont(ctx, 500, 32, SANS);
-  fitText(ctx, T.lead, cx, 600, 500, 32, SANS, 1100, 20);
+  fitText(ctx, T.lead, cx, 600, 400, 34, SANS, 1100, 20);
 
   // নাম (হালকা এমবস)
   ctx.fillStyle = "rgba(255,255,255,0.9)";
-  fitText(ctx, data.name, cx + 2, 696, 900, 82, SERIF, 1040, 40);
+  fitText(ctx, data.name, cx + 2, 696, 400, 90, SERIF, 1040, 40);
   ctx.fillStyle = GREEN;
-  const nameW = fitText(ctx, data.name, cx, 694, 900, 82, SERIF, 1040, 40);
+  const nameW = fitText(ctx, data.name, cx, 694, 400, 90, SERIF, 1040, 40);
   const ux = Math.max(320, nameW + 150);
   const grad = ctx.createLinearGradient(cx - ux / 2, 0, cx + ux / 2, 0);
   grad.addColorStop(0, "rgba(233,168,32,0)");
@@ -710,7 +709,7 @@ export function drawCertificate(ctx, data, imgs) {
   ctx.fill();
 
   ctx.fillStyle = "#33433a";
-  fitText(ctx, `${data.className} শ্রেণি  ·  ${data.institution}`, cx, 764, 600, 34, SANS, 1180, 22);
+  fitText(ctx, `${data.className} শ্রেণি  ·  ${data.institution}`, cx, 764, 400, 35, SANS, 1180, 22);
 
   const parts = templateParts(fillText(winner ? T.bodyWinner : T.bodyParticipation, data), winner ? RED : GREEN);
   richParagraph(ctx, parts, cx, 826, 1150, 47, 31);
@@ -723,7 +722,7 @@ export function drawCertificate(ctx, data, imgs) {
   list.forEach((sg, i) => {
     const x = xs[i] ?? cx;
     const img = imgs.signers && imgs.signers[i];
-    if (img) drawContained(ctx, img, x, lineY - 6, 320, 96);
+    if (img) drawContained(ctx, img, x, lineY - 4, 215, 62);
     const lg2 = ctx.createLinearGradient(x - 190, 0, x + 190, 0);
     lg2.addColorStop(0, "rgba(43,58,50,0)");
     lg2.addColorStop(0.15, "#2b3a32");
@@ -733,15 +732,16 @@ export function drawCertificate(ctx, data, imgs) {
     ctx.fillRect(x - 190, lineY, 380, 2.5);
     ctx.textAlign = "center";
     ctx.fillStyle = INK;
-    if (sg.name) fitText(ctx, sg.name, x, lineY + 40, 800, 30, SERIF, 380, 20);
+    if (sg.name) fitText(ctx, sg.name, x, lineY + 40, 400, 33, SERIF, 380, 20);
     ctx.fillStyle = "#4b5a52";
-    fitText(ctx, sg.designation || "", x, lineY + (sg.name ? 76 : 40), 500, 24, SANS, 380, 16);
+    fitText(ctx, sg.designation || "", x, lineY + (sg.name ? 76 : 40), 400, 25, SANS, 380, 16);
   });
 
   /* ৮) পাদটীকা */
   ctx.textAlign = "center";
   ctx.fillStyle = "#6b776f";
-  setFont(ctx, 500, 20, SANS);
-  const foot = [`সনদ নং: ${data.serial}`, data.dateText ? `তারিখ: ${data.dateText}` : "", data.verifyText || ""].filter(Boolean).join("   ·   ");
+  setFont(ctx, 400, 18, SANS);
+  ctx.fillStyle = "rgba(107,119,111,0.7)";
+  const foot = [data.dateText ? data.dateText : "", data.serial ? `নং ${data.serial}` : ""].filter(Boolean).join("   ·   ");
   ctx.fillText(foot, cx, H - 106);
 }

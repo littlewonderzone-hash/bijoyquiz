@@ -3,19 +3,29 @@ import { CERT_W, CERT_H, drawCertificate } from "./certificate";
 import { buildPdf, canvasToJpeg } from "./pdf";
 
 let fontsReady = null;
-/** সনদের ফন্টগুলো (বাংলা অক্ষরসহ) লোড হওয়া পর্যন্ত অপেক্ষা — নইলে ক্যানভাসে ভুল ফন্টে আঁকা হয় */
+
+const BN_RANGE = "U+0980-09FF,U+0964-0965,U+200C-200D,U+25CC";
+const LATIN_RANGE = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2013-2014,U+2018-201F,U+2022,U+2026,U+20AC,U+2122,U+2212";
+
+/** সনদের ফন্ট (নিজস্ব সার্ভার থেকে, বাংলা ও ইংরেজি আলাদা অংশে) লোড — ক্যানভাসে আঁকার আগে সব তৈরি থাকা দরকার */
 export function loadCertFonts() {
   if (!fontsReady) {
-    const sample = "অআইঈউএওকখগঘঙচছজঝটঠডঢণতথদধনপফবভমযরলশষসহড়ঢ়য়ংঃঁ০১২৩৪৫৬৭৮৯ ABCDEF bq-0123";
-    const specs = [
-      '900 60px "Noto Serif Bengali"',
-      '800 40px "Noto Serif Bengali"',
-      '700 40px "Noto Serif Bengali"',
-      '500 30px "Noto Sans Bengali"',
-      '600 30px "Noto Sans Bengali"',
-      '700 30px "Noto Sans Bengali"',
+    const faces = [
+      ["BQTiro", "tiro-bangla-bengali-400-normal", "400", BN_RANGE],
+      ["BQTiro", "tiro-bangla-latin-400-normal", "400", LATIN_RANGE],
     ];
-    fontsReady = Promise.all(specs.map((f) => document.fonts.load(f, sample).catch(() => []))).then(() => document.fonts.ready).catch(() => {});
+    const load = (family, url, weight, range) =>
+      new FontFace(family, `url(${url})`, { weight, unicodeRange: range })
+        .load()
+        .then((f) => document.fonts.add(f))
+        .catch(() => {});
+    fontsReady = Promise.all([
+      ...faces.map(([fam, file, w, range]) => load(fam, `/fonts/${file}.woff2`, w, range)),
+      // ঐচ্ছিক: নিজের Nikosh.ttf public/fonts/-এ রাখলে সনদে সেটাই সবার আগে ব্যবহার হবে
+      fetch("/fonts/Nikosh.ttf", { method: "HEAD" })
+        .then((res) => (res.ok && /font|octet/i.test(res.headers.get("content-type") || "") ? load("BQNikosh", "/fonts/Nikosh.ttf", "400", "U+0000-FFFF") : null))
+        .catch(() => {}),
+    ]).catch(() => {});
   }
   return fontsReady;
 }
@@ -41,16 +51,6 @@ export async function prepareAssets(payload) {
 
 const dateText = (iso) => new Date(iso).toLocaleDateString("bn-BD", { timeZone: "Asia/Dhaka", day: "numeric", month: "long", year: "numeric" });
 
-function verifyText(siteUrl) {
-  let host = location.host;
-  try {
-    if (siteUrl) host = new URL(siteUrl).host;
-  } catch {
-    /* ignore */
-  }
-  return `যাচাই: ${host}/verify`;
-}
-
 export function toCertData(payload, item) {
   return {
     kind: payload.kind,
@@ -62,7 +62,6 @@ export function toCertData(payload, item) {
     dateText: dateText(payload.quiz.startAt),
     rank: item.rank,
     serial: item.serial,
-    verifyText: verifyText(payload.siteUrl),
     signers: payload.signers.map((s) => ({ name: s.name, designation: s.designation })),
   };
 }
